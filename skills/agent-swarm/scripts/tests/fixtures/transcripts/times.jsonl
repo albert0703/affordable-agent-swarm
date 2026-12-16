@@ -1,0 +1,4 @@
+{"_t":"t1","type":"assistant","timestamp":"2031-02-03T04:05:06.789+05:30","message":{"role":"assistant","content":[{"type":"text","text":"T1 offset form"}]}}
+{"_t":"t2","type":"assistant","timestamp":"2026-03-04T05:06:07.890Z","message":{"role":"assistant","content":[{"type":"text","text":"T2 z form"}]}}
+{"_t":"t3","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"T3 no timestamp"}]}}
+{"_t":"t4","type":"user","timestamp":"2026-03-04T23:59:59.999Z","message":{"role":"user","content":"T4 typed late in the day"},"origin":{"kind":"human"},"turnOrigin":"human","promptSource":"sdk","turnPosition":{"index":1}}

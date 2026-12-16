@@ -1,0 +1,2 @@
+# Bytes as committed in a clone, whatever core.autocrlf says: tests count the characters of fixture files, and make-agents.mjs --check holds the agent files byte for byte.
+* -text

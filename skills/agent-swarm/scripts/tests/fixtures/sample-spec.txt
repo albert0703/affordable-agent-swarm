@@ -1,0 +1,33 @@
+# A finished step leaves its files
+
+Read by the one who builds or checks the thing and has not read the conversation. A line is true of the thing when it is built.
+A requirement is his, with the seq of his messages in [ ], or it is marked (mine).
+
+## What it is
+
+A command and a check of the skill `subagent-task-division`. The session that holds a plan runs the command when he says a step is finished; the check runs after a write of a plan file or of a spec file.
+
+## Requirements
+
+- R1. When a step finishes, its spec file is deleted at that time, without his asking. [10000, 10000]
+- R2. No line says that a step was finished. [10000]
+- R3. His feedback on how the session works, and the later steps, stand after the deletion. [1000, 1000]
+- R4. Work of the step that is not finished stands as later steps of the plan. (mine)
+
+## Methods
+
+| # | What it does | Why it holds | Where it stops | Meets |
+|---|---|---|---|---|
+| M1 | `plan-step.mjs finish <n>` deletes the step's spec file, its row and its block of the plan | It deletes by file and row, not by the session's judgment of a line | The session has to notice that he said finished | R1, R2 |
+| M2 | After a write, the hook names a spec file whose step has no row in the plan | A part left behind is seen at the next write | A row that stays with a state the session invents: the state check names that | R3, R4 |
+
+## Bars
+
+| # | Deliverable | Checked by | Passes when |
+|---|---|---|---|
+| B1 | `scripts\plan-step.mjs` | A test on a spec and a plan with two steps | A search for step 1 finds 0 lines; the lines of step 2 and of the rules section are unchanged |
+| B2 | The check in `scripts\plan-lib.mjs` | A test on `bad-leak-spec-f1f1f1f1.md` | It names the spec file of the finished step |
+
+## Open
+
+- O1. Where the deleted file is kept. Settled by: him. Waits for it: M1.

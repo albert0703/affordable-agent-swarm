@@ -1,0 +1,26 @@
+# The life cycle of a session's spec and plan
+
+Holder: session-f1f1f1f1-0000-4000-8000-000000000001, since 2026-12-09 10:51. The spec of step N is SPEC-N.md beside this file, written by C:\Users\Example Account\.dsh\skills\subagent-task-division\scripts\spec-template.md.
+
+## Steps
+
+| # | Step | Serves | State |
+|---|---|---|---|
+| 1 | A finished step leaves its files | Without it a finished spec stays and misleads the next reader | in work |
+| 2 | The 10 prepared runs of a called session | With no run, it is not known whether a called session stops routing back | waits for a reason he has seen |
+| 3 | The tests of the dispatch form that are not written | The caller's half has no control | outline |
+
+## Step 1, in work: a finished step leaves its files
+
+The command first, then the check. Material: `cycle.md`, the current templates judged and the counts of five real files.
+To think through: how a step that waits is told apart from a step that is finished [1000]
+
+| Piece | Who | Produces | Shown done by | State |
+|---|---|---|---|---|
+| 1 | me | `draft\plan-step.mjs` | B1 | in work |
+| 2 | me | the check in `draft\check.mjs` | B2 | waits for piece 1 |
+
+## How he wants the work done
+
+- The next step is mine to take; one question per reply. [1000]
+- A text goes into the reply in full; he is the check of a text. [1000]

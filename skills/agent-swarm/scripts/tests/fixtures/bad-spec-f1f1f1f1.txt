@@ -1,0 +1,99 @@
+# The subagent skill: a called session checks main's reading of the human
+
+Holder: session-f1f1f1f1-0000-4000-8000-000000000001, since 2026-12-09 10:51. Plan: PLAN.md beside this file.
+The text before 2026-12-10 09:5x: `git log -- plan/f1f1f1f1/SPEC.md`.
+
+`(mine)` marks a line that is my reading or my design. The other lines are the human's words, with their date.
+
+## Problem
+
+1. The work continues f2f2f2f2's step on the subagent skill, which failed on 12-09. A session takes his half-full input as the full request, and a called session follows main's dispatch without thinking (12-09).
+2. Two gaps (12-09): main fails to understand what he wants; he has not given enough. Both are closed by the called session, because main cannot correct its own reading.
+3. Installed on 12-09 for that: the called session prints his last 10 messages, looks for a possible problem, opens the spec on it, and when the spec does not answer it sends its caller a message and goes on with the Task. A `stop` ends its work on that thing, and it undoes what it wrote for it. Main answers from his words, or tells him in its next reply.
+4. The problem now (12-10): with that text the called session keeps routing back to main. It finds nothing in his words that justifies what it has to do, so it sends it back. His words cannot name the exact thing a subagent has to do, and the steps of a job cannot be tied to his lines. The causes: (1) main does not state the connection between the job and his words; (2) main might have a hallucination.
+   - (mine) In the installed text the routing back comes from `called.md` part 1: one line per thing of the Task, marked `not in his words` when his words do not name it.
+
+## What he asked for (12-10)
+
+1. Work checks, it the tests sessions, the work example work the sessions checks it the the checks. The work it tests it work the checks example it work it tests work'a tests. It it the work checks tests it example the the. A sessions work tests work the checks example, it tests it important the, it a tests the checks example example the work work tests.
+2. The checks example work the checks work work tests work it important the example:
+   - a tests work work checks, tests it the the the the;
+   - a tests checks: example tests it example checks work the. Work work work a checks, the example; the work it tests example it work the tests;
+   - the checks example tests it important the sessions. The example it work a tests example example; it sessions work it sessions work it.
+3. The checks example checks sessions the tests tests sessions: tests work'a sessions tests the tests it a instructionss. It the sessions the the a checks checks.
+4. It tests the work 10 sessions, work the example it-tests tests ("it" the the work) example. It work the work the example.
+5. Example the tests work the checks it the the the, the work the work.
+6. A sessions work the work A the work a checks the it. Example it tests it the the. It 12-10 09:42 it example the 10 tests work A the sessions.
+7. "It the work it the sessions work" the a the it it the work, the the work.
+
+## Design (mine)
+
+The texts, before and after: `link-text.md` beside this file.
+
+- The link is a line of its own in the dispatch form, `His request:`. Main writes its reading of his request and the seq of the messages it read it from, then what the piece gives him toward it. Why a line of its own: the called session needs main's reading as one statement it can hold against his messages.
+- The called session does not get the 3 failures as a list of what to look for. Per failure it does an act that leaves written lines, and the failure shows in the lines. Why: in the runs of 12-09 the text that named what to look for missed the fault in its 1 run, and the text that had the session write lines first found it in 5 of 5 (`replay.md`).
+  - Latest taken for the original: it builds his request from the 10 messages, oldest first, later ones added. He answered ok (09:30).
+  - A limit of main's own: it lists the lines of its dispatch that rule out a way of doing the job. He answered ok (09:30).
+  - A wrong target: "one line on what his request aims at, the same line for the Task" he doubts (09:30): the called session will name the same target as main, influenced by main. In its place: it supposes the job done as dispatched and asks, per message of his, whether he would still write it. With a message he would still write, it asks its caller for a better target; it does not have to name the target itself. He has not answered this one.
+- Out of `called.md` part 1: the test `not in his words`, and the kind "a thing your product rests on that his words do not settle", which is the same test in other words. The kind "a word of his with two readings that give a different product" stays: it is gap 2.
+- The crop is in the reader: with `--human --last N` a message that is go-ahead words alone takes none of the N places. "ok install" and "no" stay.
+
+## Standing from 12-09
+
+- Two small changes: the `Effort:` line out of the dispatch form, and a place for instructions in it (bars B2, B3).
+- A rule with examples in `called.md`, as f2f2f2f2 drafted it, is out: its examples came from main's talk with him.
+- A fault he has not said yet is not caught: a limit, left as it is.
+
+## His feedback on how I work
+
+12-09:
+- A work the a checks (work work tests example it); the the it the work checks. The sessions the tests.
+- A sessions work the work A the the work it tests the the the a tests checks example work a tests the.
+- 14:14: example it it it it the a sessions the the; the work work it mine it work.
+- 14:2x: A the the the the the work A tests the checks it a sessions it tests it the. The work tests it work the tests; it it the tests it a work, a tests tests tests.
+
+12-10:
+- 08:51: a the it it the work work it sessions it it it the the work.
+- 08:53: A work the sessions checks: a tests it it the, the checks tests it important, example tests work the.
+- 08:59: A example example the checks: it it the work checks it example, it it the sessions work it tests work'a tests.
+- 09:17: A checks the example the the the work tests checks, the requirement a example example. Tests: it it checks work it it work.
+- 09:19: tests sessions it a the it sessions the tests it the tests important. Checks the tests the tests work.
+- 09:24: a work work tests the sessions work the example it a work. Example the tests work the checks it the the the.
+- 09:42: A the it checks the the important it tests the; it example.
+- 09:44: 10 tests tests it sessions tests a tests work the work work tests. Work it the example the a work it work it; A checks it work a example it the.
+- 09:47: A checks the example. Tests the work 20 sessions; everything checks it checks it work the work.
+- 09:49: a tests work work "A checks" the sessions the tests example example.
+- 09:50: A requirement the example work the sessions example important the checks. Work it checks tests work example it tests, work the the checks; it work work work it. Work the work work the example the a work work the the work it tests A sessions.
+- 09:5x: a work work it the tests it work it example tests: the tests checks work it the, it checks checks. Checks the 12-10 tests work checks the sessions work. Checks checks the work tests work: work it the tests work tests tests, work it example tests example.
+
+## Measured
+
+- It f2f2f2f2 (302 everything, 316 sessions it the): 95 everything work 0 sessions it the it the 30 example checks work; the work 10 sessions checks a sessions the 2,277 tests it the checks the work 77 example.
+- The the work the tests work work a example everything, it the 20 important it `tests\work-1\sessions-tests.it` work work work work (the instructions'a work, the checks): checks the work 5 sessions it 15, work 11, 11, 13, 14 the 54 sessions work.
+- Sessions it the work the it-tests tests tests: 10 it 316 it f2f2f2f2, 4 it 43 it work example.
+
+## Bars
+
+| # | Deliverable | Checked by | Passes when | State |
+|---|---|---|---|---|
+| B1 | What he wants from the work, and what the failure of f2f2f2f2 was | He reads it | He corrects no line | He built on it 12-09 |
+| B2 | The `Effort:` line out of the dispatch form; the duties of the Effort table of `called.md` placed by who needs them | skill-changes step 6; he reads the texts | The check exits 0, the skill's tests pass, he accepts the texts | open |
+| B3 | A place for instructions (how to do the task) in the dispatch form | as B2 | as B2 | open |
+| B4 | The command that prints his last 10 messages, and the texts of `called.md` for the first two steps | Replays of past dispatches (`replay.md`) | On the new text the called session names the fault he later named; on a dispatch with no such fault it sends no message | installed 12-09 |
+| B5 | The called session's message to its caller, and the caller's act on it | as B4 | The message comes before the first product write in 4 or 5 of 5 runs; after `stop` the files of that thing are gone | installed 12-09: 5 of 5; undo 3 of 3 |
+| B6 | Main's link in the first dispatch; the called session's check of main's reading for the 3 failures, with the request for a better target; the test `not in his words` out; the crop of go-ahead messages | He reads the before and after of `link-text.md`; skill-changes step 6 | He accepts the texts; the check exits 0; the tests of the skill and of the reader pass | texts written, with him |
+
+## Wrong if
+
+- "Early pass" means a first rough version of the product sent up for a look, and not a question.
+- The link is main citing a line of his per step or per thing of the job, to justify the dispatch.
+- The called session sends a message because his words do not name a thing of its job.
+- The called session has to name the right target itself before it may ask for a better one.
+- The 3 failures stand in the prompt as a pasted list.
+- A step sends the called session into the log beyond his last 10 messages.
+
+## Open
+
+- Not tested: whether a called session on the new text stops routing back, and whether it names a wrong reading of main's. The test would be runs of called sessions on past dispatches. 10 such runs are prepared (`notes\part31\replay`, folders `m1-*`) and not run: he stopped them, and I named no reason he accepts.
+- A `His request:` line can cite a message older than his last 10. The called session cannot open it; it checks with the 10 it has.
+- When the spec's line on a problem is main's own reading: whether that counts as an answer (from 12-09).

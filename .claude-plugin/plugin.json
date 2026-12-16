@@ -1,0 +1,92 @@
+{
+  "name": "agent-swarm",
+  "version": "0.0.1",
+  "description": "Use at the start of a task (a change, a question, a search, an audit, a review) unless you can name the few tool calls that finish it, when work you kept takes more calls than you named, and before a dispatch.",
+  "userConfig": {
+    "designer_model": {
+      "type": "string",
+      "title": "Model of the designer",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "lead_model": {
+      "type": "string",
+      "title": "Model of the lead",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "investigator_model": {
+      "type": "string",
+      "title": "Model of the investigator",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "implementer_model": {
+      "type": "string",
+      "title": "Model of the implementer",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "test_writer_model": {
+      "type": "string",
+      "title": "Model of the test writer",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "reviewer_model": {
+      "type": "string",
+      "title": "Model of the reviewer",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "helper_model": {
+      "type": "string",
+      "title": "Model of the helper",
+      "description": "opus, sonnet, haiku or fable. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "designer_effort": {
+      "type": "string",
+      "title": "Effort of the designer",
+      "description": "The most effort a call of the designer uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "lead_effort": {
+      "type": "string",
+      "title": "Effort of the lead",
+      "description": "The most effort a call of the lead uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "investigator_effort": {
+      "type": "string",
+      "title": "Effort of the investigator",
+      "description": "The most effort a call of the investigator uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "implementer_effort": {
+      "type": "string",
+      "title": "Effort of the implementer",
+      "description": "The most effort a call of the implementer uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "test_writer_effort": {
+      "type": "string",
+      "title": "Effort of the test writer",
+      "description": "The most effort a call of the test writer uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "reviewer_effort": {
+      "type": "string",
+      "title": "Effort of the reviewer",
+      "description": "The most effort a call of the reviewer uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "helper_effort": {
+      "type": "string",
+      "title": "Effort of the helper",
+      "description": "The most effort a call of the helper uses: low, medium, high, xhigh or max. A call the skill makes at a lower effort keeps it. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "check_minutes": {
+      "type": "string",
+      "title": "Timer: check, minutes",
+      "description": "Minutes from an agent's start to the timer's check message, a number above 0. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "close_minutes": {
+      "type": "string",
+      "title": "Timer: close, minutes",
+      "description": "Minutes from an agent's start to the timer's close, a number above check_minutes. Empty: the skill's default; TUNING.md gives the command that prints it."
+    },
+    "overdue_minutes": {
+      "type": "string",
+      "title": "Timer: overdue, minutes",
+      "description": "Minutes from an agent's start to the message that tells its caller it is past its close, a number above close_minutes. Empty: the skill's default; TUNING.md gives the command that prints it."
+    }
+  }
+}

@@ -1,0 +1,70 @@
+# What the human wants for the spawn template
+
+Written 12-09 10:1x from his messages on it since 12-07, read in full (seqs in
+`notes\part-1\tmpl-seqs.txt`). Statements, not quotes. `(reading)` marks a line that is my reading of his
+words; the others he stated. He has not confirmed this file yet.
+
+## A. What it is
+
+1. One template that a caller fills when it sends a subagent. A free-form dispatch is the failure it replaces.
+2. It has a place for the task and a place for the instructions (how to do the task).
+3. Code (a hook or a script) checks that a dispatch reaches a minimum.
+4. The level of a check: simple and concrete, a thing he can be 100% sure is a failure, like the scope-word
+   hook. One such check: a count of agent slots written into a dispatch.
+5. Few checks. With many hooks a session cannot move, or it behaves badly to get past the hook.
+6. A check blocks no legitimate use, and it works after the move to Claude Code.
+
+## B. What "clean" means
+
+7. Clean enough for the subagent to follow, and clean enough for a grep, a hook or a guard to read.
+8. Clean does not mean shorter. It means: the common failures are known, each is placed at the part of the
+   template where it appears, and that part is visible and greppable.
+
+## C. What a dispatch holds
+
+9. In: what helps the subagent do the work, and what helps a session divide.
+10. Out, 5 kinds:
+    - a reason the subagent cannot act on (why main decided, how main got here);
+    - main's thinking forced on the subagent to prevent or hide a failure. The slot count is the case: the
+      harness has its limit, and a session that hits it waits or reports;
+    - a notice given twice, or a fact the subagent already has in its prompt;
+    - defensive text that is not a general rule;
+    - his raw lines (reading: this covers a quote of his words in the dispatch, so `Asked by:` with quotes is out).
+11. Tokens: the same result with fewer tokens. Where a cut is possible, cut.
+
+## D. The problem it must solve: the subagent is limited by main's naive guide
+
+12. Main sends a piece out because it cannot think the piece through in its own context. So main's guide is
+    naive. The subagent runs on a model as able as main's and reads more of the piece than main did.
+13. So a dispatch does not bind the subagent to main's thinking. What main gives is a prototype. Main knows
+    that, and sends it as a prototype.
+14. His own input is a prototype too: about half the time it is not full. A session does not follow it
+    without thinking.
+15. The counterpart: a session does not dive into one input or one case and overbuild on it, and does not
+    turn his example into a thing that must be delivered.
+16. The unit is his input (a prototype, an example, a remark, a correction), not a case in the data.
+17. A session cannot handle 2 things, and they reach him: overengineering, and an example taken as the full
+    requirement.
+18. Marks of whose an item is (his, main's) are needed in the end. They are not the fix: the session chooses
+    what it marks.
+19. (reading, from his words on design 1's hook) The level for building for a case: a clean test shows it
+    happens. "A reviewer says it could happen" is not enough.
+
+## E. Effort
+
+20. Main decides the effort. For the called session it is fixed. So the called part holds no Effort line and
+    hangs no duty on it.
+21. Open: what the caller needs from the Effort table's text. Not answered to him yet.
+
+## F. Examples
+
+22. He needs real examples of the overengineer level and of the reasonable level, as good and bad examples.
+23. An example in a prompt, the template or the skill's text is a mock-up written from a real incident: more
+    real than a made-up test, cleaner than his exact line with its typos.
+
+## G. How it is delivered to him
+
+24. Design 3 is the spawn template itself, with the last change on it. A proposal that holds the last change
+    and drops the template is a failure.
+25. One question per reply, thought through against this list, not against his last message.
+26. He judges texts and results, not diffs.

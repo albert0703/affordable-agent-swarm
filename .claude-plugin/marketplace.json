@@ -1,0 +1,7 @@
+{
+  "name": "affordable-agent-swarm",
+  "owner": { "name": "affordable-agent-swarm" },
+  "plugins": [
+    { "name": "agent-swarm", "source": "./" }
+  ]
+}

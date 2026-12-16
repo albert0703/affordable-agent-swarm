@@ -1,0 +1,102 @@
+# The life cycle of a session's spec and plan (skill subagent-task-division)
+
+Holder: session-f1f1f1f1-0000-4000-8000-000000000001, since 2026-12-09 10:51. Plan: PLAN.md beside this file.
+A line is his, with the seq of his messages in [ ], or it is marked (mine).
+
+## Across steps
+
+- A1. The life cycle is built on the templates, the hooks and the text that stood before, judged part by part. It does not replace them, and it does not follow them without thought. [10000, 10000, 10000]
+- A2. The requirements are written in the spec in a form the session works from, so that it does not search the history for them again. Not ways: the session's memory (a compaction cuts it, and the session invents); a search of the history (the session picks some lines and drops useful ones); a record of his words (they iterate); thinking it through again at a message. [10000]
+- A3. A part the session adds to his prototype has a reason he can accept and a real difference from the parts beside it. Without them it is a new word that justifies the session. [10000, 10000]
+- A4. A change is judged by tokens: a text that bans costs more than it saves. [1000]
+- A5. The text a hook prints at a message of his does not grow. (mine)
+- A6. A check by code is simple and fires on a thing that is surely a failure. There are few of them. (mine)
+
+## Step 1: the two templates and the checks of a write
+
+### What it is
+
+The two templates from which a session's SPEC.md and PLAN.md are made, and the checks that a hook runs after a write of the two files. A session that holds a plan fills the templates; the checks tell it what it wrote that has no place.
+
+### Requirements
+
+- R1. A spec holds what the thing is, the requirement, how it is done with clean and strong mechanisms and methods, and the bar. How the session does the work belongs to the plan. [10000]
+- R2. A spec holds many methods, not one mechanism. [10000]
+- R3. The plan holds the current step and an outline of the later steps. A spec belongs to a step. [10000]
+- R4. The fields are the ones the two files must have: more than his four parts, and no field without a job. [10000]
+- R5. The data structure is better than the templates before it in a way he can see. [10000]
+- R6. Per field: what a line has to be to stand in it, what does not belong in it, and what leaves. Without that, a new field is another name for a column of the same content. [10000]
+- R7. Leaving a field out of the template does not solve it: the session writes the same content into the fields that are left. The structure stops that. [10000]
+- R8. Tables stay. The problem is the table cell. [10000]
+- R9. The check is a hook: it runs by itself after a write, and the session does not call it. [10000]
+- R10. The bound on the size of the plan is 10,000 chars. [10000]
+- R11. The templates and the checks are installed in place of the ones before. [10000]
+
+### Methods
+
+| # | What it does | Why it holds | Where it stops | Meets |
+|---|---|---|---|---|
+| M1 | A section per step in the spec; a row and a block per step in the plan; wants over several steps in `Across steps`; his rules for the work in a plan section outside the steps | A finished step is deleted as a unit, and what outlives it is not inside it | A want that fits two steps and not the others | R1, R3, R4 |
+| M2 | A requirement line is one want in its current form, with the seq of his messages or `(mine)` | A reader opens his message and tells his want from the session's; the line is changed in place | The check does not open the message | R6 |
+| M3 | After a write the hook names a form with no place: a heading or a table that is not the template's, a cell over 200 chars, a state that is not a state | In three measured files the content with no field sat under self-made headings, in added columns and in packed cells | A line of defence in a field of the right form | R7, R8, R9 |
+| M4 | It names content with no place: a date or a time, a want with no owner, a requirement id gone, a step the two files name differently, a size over the bound | Dated lines were 30 to 40 per bad file and 0 in the good one | "yesterday"; a range of two numbers with a dash reads as a date | R7, R9, R10 |
+
+### Bars
+
+| # | Deliverable | Checked by | Passes when |
+|---|---|---|---|
+| B1 | The installed `scripts` folder of the skill | Its five test files | 0 failed |
+| B2 | The checks on real files | `writeItems` on the five files of `part30` and on the sample pair | The items of `draft\expected.txt`; the sample pair gives no item |
+| B3 | This session's two files in the new form | The hook at their write | It prints no item |
+| B4 | The form in use | He reads the two files and works with them | He names no content that has no place |
+
+### Open
+
+- O1. The check acts in a folder that has `plan\hooks-on`: this folder alone. In another folder a session gets the templates and no check. Settled by: him. Waits for it: M3, M4.
+- O2. Two conditions of the checks have no test: the cut of a piece's State at 40 chars in the item's text, and a step file with no item. Settled by: the two tests. Waits for it: B1.
+- O3. The check of a date reads a range of two numbers with a dash as a date; seen once, in this file. Settled by: him, or the next false item. Waits for it: M4.
+
+## Step 2: the life of an entry, in the prompt and the guide
+
+### What it is
+
+The text of the skill (the guide) and the lines of its hooks (the prompt) that tell a session when an entry of the two files is made, changed, read and deleted.
+
+### Requirements
+
+- R1. His input is a prototype: it says what the thing is and what is required, and it is often not full. The session summarizes it into the requirement and completes it. It does not store it, and it does not adopt it as given. [10000, 10000]
+- R2. An example he praised is better than what stood before it. It is not the correct form, and the session does not copy it. [10000]
+- R3. When a step finishes, its spec is archived or removed, at that time and without him asking. A line that says it was done is a leak. [10000, 10000]
+- R4. The cycle says when the session gathers more from him; when his input is summarized, written and cleaned; how a next step or a next problem is written; how a finished part is thrown away; how the session's earlier mistakes leave the two files. There are more such cases, and the session names them. [10000]
+- R5. Needed things and next steps stay through a cleaning. His feedback on how the session works stays. [1000, 1000]
+- R6. The two files hold no line that records what the session did. Such lines are the session defending itself. [1000]
+- R7. The session understands his message before it updates a file. [1000]
+- R8. The leak of this session (`~\.dsh\audits\an-audit-of-the-skill-before\pt3\README.md`, the third bad example) does not happen again. [10000]
+- R9. The create, update and delete of an entry are said in the prompt and in the guide. [10000, 10000]
+
+### Methods
+
+| # | What it does | Why it holds | Where it stops | Meets |
+|---|---|---|---|---|
+| M1 | At his message the session sorts its parts into the entries: 13 kinds of part, each with its place (`draft\entry-life.md`, section 2) | A part with a place is changed in its line and is not appended as a quote | The session's reading of a part can be wrong: M2 | R1, R4, R7 |
+| M2 | The reply shows the requirement lines made or changed in the turn, as they stand in the file | He sees a wrong reading before work is built on it | He does not read the reply | R4, R7 |
+| M3 | A step whose report is with him is `reported`; at his next message the hook names it; one command deletes its section, its row and its block | The delete costs one call at the moment he turns away, and it deletes by unit | A step he reopens after the delete: its wants come from his message and the product | R3, R5 |
+| M4 | After a compaction the session reads the two files before its next act | The files hold what the summary lost | No hook line for main yet: O2 | R4 |
+| M5 | A full file: per line, who reads it and which act changes when it is gone; then the Requirements list goes to him | The session cannot see its own wrong readings | He has to read the list | R4, R6 |
+
+### Bars
+
+| # | Deliverable | Checked by | Passes when |
+|---|---|---|---|
+| B1 | `draft\entry-life.md` | He reads it in the reply | He corrects no row |
+| B2 | The skill's text and the hook's lines, before and after | He reads them | He accepts them; the hook's lines at a message are no longer than before, in chars |
+| B3 | The command that ends a step | A test on a pair with two steps | A search for the ended step finds 0 lines; the other step, `Across steps` and the rules are as before |
+| B4 | The cycle in use | The next step of this session that he accepts | In that turn, without his asking, the two files hold no line of the step |
+
+### Open
+
+- O1. The seq of his message: the hook's payload has none, and the session gets it by a `dump-session.cjs` call that prints his message again. Settled by: a look at whether the hook or that script can give the seq alone. Waits for it: M1.
+- O2. The line at a compaction: the plugin that runs after one passes no session and no folder for main. Settled by: a look at what the plugin can pass. Waits for it: M4.
+- O3. `reported` is a fourth state of a step; the installed check has three. Settled by: him. Waits for it: M3.
+- O4. Whether a deleted step is archived: M3 deletes and keeps no archive; the product is the record. Settled by: him. Waits for it: M3, B3.
+- O5. How a session completes a prototype (what the thing needs that he did not say): no method yet. Settled by: design. Waits for it: R1.

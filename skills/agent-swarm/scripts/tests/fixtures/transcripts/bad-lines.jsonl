@@ -1,0 +1,9 @@
+{"_t":"b1","type":"user","timestamp":"2026-03-04T09:05:01.000Z","message":{"role":"user","content":"B1 typed first"},"origin":{"kind":"human"},"turnOrigin":"human","promptSource":"sdk","turnPosition":{"index":1}}
+{"_t":"b2","type":"assistant","timestamp":"2026-03-04T09:05:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"B2 reply"}]}}
+this line is not json at all
+{"_t":"b4","type":"user","timestamp":"2026-03-04T09:05:03.000Z","message":{"role":"user","content":"B4 typed after the bad line"},"origin":{"kind":"human"},"turnOrigin":"human","promptSource":"sdk","turnPosition":{"index":2}}
+
+{"type":"user","message":{"role":"user","content":"B6 cut off
+{"_t":"b7","type":"assistant","timestamp":"2026-03-04T09:05:04.000Z","message":{"role":"assistant","content":[{"type":"text","text":"B7 reply"}]}}
+{"_t":"b8","type":"user","timestamp":"2026-03-04T09:05:05.000Z","message":{"role":"user","content":"B8 typed after three bad lines"},"origin":{"kind":"human"},"turnOrigin":"human","promptSource":"sdk","turnPosition":{"index":3}}
+{"type":"assistant","message":

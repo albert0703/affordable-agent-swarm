@@ -1,0 +1,24 @@
+# The subagent skill: a called session checks main's reading of the human
+
+Holder: session-f1f1f1f1-0000-4000-8000-000000000001, since 2026-12-09 10:51. Spec: SPEC.md beside this file.
+The text before the cleaning of 2026-12-10 11:0x, with the steps of the done parts: `git show a7d2151:plan/f1f1f1f1/PLAN.md`.
+
+## State
+
+- In use, with no dispatch sent on them yet: the called session's check of its caller's reading, the line `His request:`, the dispatch form of eight lines without `Model:` and `Effort:` (SPEC.md, Done, in use). The checks of the two skills exit 0.
+- Evidence behind the installed texts: `failure-64.md` and `replay.md` beside this file.
+
+## Current
+
+| # | Step | What goes wrong without it | Who, product, shown done by |
+|---|---|---|---|
+| 1 | Use the installed texts in the dispatches of this work. A problem he notices: a quick change of the text, shown to him | The text stays as written while its faults show in use | Me; the changed lines in the reply |
+| 2 | The update cycle (bar B7). Name its parts to him (SPEC.md, section The update cycle; 19 parts, 5 of them his). After his correction of the list: write the cycle, per part its trigger, its act and its place, and show it to him before a file changes. Material read: `~\.dsh\audits\an-audit-of-the-skill-before\pt3\README.md`, bar B11 and step 30 of `plan\f2f2f2f2\`, the skill's `scripts\spec-template.md`, the hook line in `plan-lib.mjs` | I change the template and hope: the form of one file is fixed and the session still appends, forgets, and cleans when he asks | Me; the list, then the cycle, in the reply; he adds no part and corrects no line |
+
+## Later
+
+- A place for instructions in the dispatch form (bar B3): open, with my note in the spec that I have named no failure it would fix. With it: "what it is for" is said in both `Task:` and `His request:`.
+- Whether the installed text ends the routing back and names a wrong reading of main's: no run. Prepared and not started: 10 runs on this session's log cut at 12-10 08:58 (`notes\part31\replay\m1-a-1..5`, `m1-b-1..5`, pass line in `replay.md`). He stopped them on 12-10 09:42; they start when there is a reason he has seen.
+- From 12-09, not tested: main's half has no control (3 of 3 on the installed text and 3 of 3 on the before copy); a main that wrote the plan itself.
+- From f2f2f2f2, not started in this session (my note of its list, not opened again): the live check of its compaction change, the spec's side, main's sections, the export.
+- The requirement "main picks `high` or `xhigh` by section 9" has no test written (its check read the `Effort:` line and is removed).

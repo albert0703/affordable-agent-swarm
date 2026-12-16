@@ -1,0 +1,51 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" map", "timeout": 20 },
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" moments", "timeout": 20 }
+      ] },
+      { "matcher": "compact", "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" reload", "timeout": 20 },
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" called-files.mjs", "timeout": 20 }
+      ] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-file.mjs", "timeout": 20 }
+      ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Agent", "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" dispatch-guard.mjs", "timeout": 20 },
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-dispatch.mjs", "timeout": 20 },
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" agent-type", "timeout": 20 }
+      ] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Write|Edit", "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-write.mjs", "timeout": 20 },
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" scope-words-guard.mjs", "timeout": 20 }
+      ] },
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" timer", "timeout": 20 }
+      ] }
+    ],
+    "PostToolUseFailure": [
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" timer", "timeout": 20 }
+      ] }
+    ],
+    "SubagentStart": [
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" called-files.mjs", "timeout": 20 },
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" timer-start", "async": true, "asyncRewake": true, "timeout": 86400 }
+      ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" timer-stop", "timeout": 20 }
+      ] }
+    ]
+  }
+}
