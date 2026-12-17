@@ -341,7 +341,7 @@ test('[C4+C5] a caller\'s Agent call, then readParent: main\'s call gives `main`
 });
 
 // ===========================================================================================================================
-// Row HB, cases 3: `returned` by a RETURN, by the rule /^\s*RETURN\b/ (shared part 2, lines 329-334; N1)
+// Row HB, cases 3: `returned` by a RETURN, by the rule /^\s*RETURN\b/ (shared part 2, lines 329-334; N1), or by a SubagentHandback, whatever its text
 const RETURN_ENDS = ['RETURN x', '  RETURN x', '\n  RETURN x', '\tRETURN x', 'RETURN', 'RETURN: no item left', 'RETURN timeout\nthe items done: a.md'];
 const RETURN_NOT = ['note\nRETURN x', 'progress: RETURN x', 'RETURNED x', 'RETURN_X', 'return x', 'Return x', 'xRETURN', 'NOT A RETURN x', '', '   '];
 
@@ -359,7 +359,25 @@ test('[C6] returned by SendMessage: a called agent\'s PostToolUse whose tool_inp
   }
 });
 
-test('[C6] returned by SendMessage, the edges: the claim is of the agent\'s current run; main\'s send, another tool, a message that is no string, and an agent with no record make none', async () => {
+test('[C6] returned by SubagentHandback, the report tool of auto mode: an agent whose caller is main and an agent of an agent each make the claim of their current run, whatever the first word of the report, also past the marks; the stop after it and a keeper started after it then give no text', async () => {
+  const { timerAnswer, stopRecord, keepOverdue } = await load();
+  for (const caller of ['main', LEAD]) {
+    for (const message of ['RETURN 3 files', '**RETURN** 3 files', 'Review 1: 12 faults']) {
+      const w = world();
+      w.rec(KID, { run: 2, type: TYPE(caller === 'main' ? 'lead' : 'reviewer') });
+      w.parent(KID, caller);
+      const answer = timerAnswer(postP(KID, { tool_name: 'SubagentHandback', tool_input: { message }, tool_response: { success: true, message: 'Report delivered to your caller.' } }), w.env, T0 + MARKS.closeMs, MARKS);
+      const name = `${message}, caller ${caller}`;
+      assert.equal(answer, null, name);
+      assert.deepEqual(w.files(), [`${KID}.2.returned`, `${KID}.json`, `${KID}.parent`], `${name}: the claim of run 2 and no other file`);
+      assert.equal(stopRecord(stopP(KID, 'The report went to my caller.'), w.env), null, `${name}: the stop`);
+      const { io } = fakeIo(T0);
+      assert.deepEqual(await keepOverdue(startP(KID), w.env, MARKS, io), { code: 0 }, `${name}: the keeper`);
+    }
+  }
+});
+
+test('[C6] returned by SendMessage, the edges: the claim is of the agent\'s current run; main\'s send, a Write call, a message that is no string, a report that was not sent, and an agent with no record make none', async () => {
   const { timerAnswer } = await load();
   const w = world();
   w.rec(KID, { run: 2, runStart: T0 + 50_000 });
@@ -372,6 +390,9 @@ test('[C6] returned by SendMessage, the edges: the claim is of the agent\'s curr
   assert.equal(timerAnswer(postP(KID, { tool_name: 'Write', tool_input: { file_path: 'a.md', content: 'RETURN x', message: 'RETURN x' } }), m.env, T0 + 1_000, MARKS), null);
   for (const message of [{ type: 'shutdown_request' }, null, 7]) {
     assert.equal(timerAnswer(sendP(KID, LEAD, message), m.env, T0 + 1_000, MARKS), null);
+  }
+  for (const tool_name of ['SubagentHandback', 'SendMessage']) {
+    assert.equal(timerAnswer(postP(KID, { tool_name, tool_input: { message: 'RETURN x' }, tool_response: { success: false, message: 'Nothing was sent.' } }), m.env, T0 + 1_000, MARKS), null);
   }
   assert.equal(timerAnswer(sendP(ZED, LEAD, 'RETURN x'), m.env, T0 + 1_000, MARKS), null, 'ZED has no record');
   assert.deepEqual(m.files(), [`${KID}.json`], 'no claim, no record made at a tool call');

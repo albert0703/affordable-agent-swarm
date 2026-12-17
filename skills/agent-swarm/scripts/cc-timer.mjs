@@ -20,6 +20,8 @@
 //   <agent_id>.json              the run record: agentId, agentType, sessionId, firstStart, run, runStart, wakes (written for the seven agents of the skill alone)
 //   <agent_id>.parent            the caller's agent id, or `main`
 //   <agent_id>.<run>.<name>      a claim, made with openSync(path, 'wx'); name: think, close, overdue, returned, keeper
+//                                returned = the run has ended: the agent sent or handed back its report (timerAnswer 2), a TaskStop (2b), or
+//                                the final text of an agent of main that begins RETURN (stopRecord). The next SubagentStart opens run + 1.
 //   ..\timer.log                 one line per mark given: <ISO time> <agent_id> <mark> run <n> to <agent_id or main> by <hook or clock>
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -254,8 +256,10 @@ export function timerAnswer(payload, env, now, marks) {
     if (event === 'PostToolUse') {
       // 1. The caller's Agent call that launched an agent: the launched agent's .parent is the caller.
       if (launched) writeFileSync(parentPath(dir, toolResponse.agentId), caller);
-      // 2. A called agent's SendMessage whose message begins RETURN ends its run.
-      if (payload.tool_name === 'SendMessage' && agentId && returnsText(toolInput.message)) {
+      // 2. A called agent's SendMessage whose message begins RETURN ends its run. So does its SubagentHandback, the tool that delivers
+      // the final report in auto mode (Claude Code 2.1.271 and later), whatever the report begins with: stopRecord does not see that
+      // report, as last_assistant_message then holds the agent's closing text. A call that says it sent nothing ends no run.
+      if (agentId && toolResponse.success !== false && (payload.tool_name === 'SubagentHandback' || (payload.tool_name === 'SendMessage' && returnsText(toolInput.message)))) {
         const rec = readRecord(dir, agentId);
         if (rec) makeClaim(dir, agentId, rec.run, 'returned');
       }
@@ -313,7 +317,10 @@ export function timerAnswer(payload, env, now, marks) {
   }
 }
 
-/** stopRecord: event SubagentStop. A final text of an agent of main that begins RETURN ends its run; an agent of an agent is kept going. */
+/**
+ * stopRecord: event SubagentStop, for a run that is still open. A final text that begins RETURN ends the run of an agent of main.
+ * An agent of an agent is kept going once, when its text begins RETURN or its type is one of the five that call no agent.
+ */
 export function stopRecord(payload, env) {
   try {
     if (!isObject(payload) || !isId(payload.agent_id)) return null;
