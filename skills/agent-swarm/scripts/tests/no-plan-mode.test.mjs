@@ -3,7 +3,7 @@
 // `default` gets. The tests hold the plan-mode result against the result of the same payload outside plan mode; they copy no refusal text.
 //
 // Test      Clause
-//   NPM-G1  guard: an `Agent` call of Explore or Plan, prompt with no `Piece:` line, is answered in plan mode as in default mode (a refusal)
+//   NPM-G1  guard: an `Agent` call of Explore or Plan, prompt with no `Piece:` line, is answered in plan mode as in default mode (no output: cc-hook.mjs leaves these types alone)
 //   NPM-G2  guard: the same with a prompt that has a `Piece:` line (the skill's form)
 //   NPM-G3  guard: the same for a recorded Claude Code `Agent` payload (fixtures\cc-hook-payloads.jsonl, line `r1-agent-pre`)
 //   NPM-G4  guard, keeps: a call of another subagent_type is answered in plan mode as in default mode
@@ -196,7 +196,7 @@ function sameSteps(problems, label, plan, def) {
 
 // ============================== (a) the dispatch guard ====================================================================================
 
-test('NPM-G1 dispatch guard: an Agent call of Explore or Plan with no Piece: line is answered in plan mode as in default mode (a refusal), whatever its run_in_background, in a main session and in a called agent', () => {
+test('NPM-G1 dispatch guard: an Agent call of Explore or Plan with no Piece: line is answered in plan mode as in default mode (no output), whatever its run_in_background, in a main session and in a called agent', () => {
   const w = mkWork();
   const problems = [];
   const rows = [['no background key', undefined], ['run_in_background false', false], ['run_in_background true', true]];
@@ -205,7 +205,7 @@ test('NPM-G1 dispatch guard: an Agent call of Explore or Plan with no Piece: lin
       for (const [what, background] of rows) {
         const label = `${type}, ${agent ? 'called agent' : 'main session'}, ${what}`;
         const pair = guardPair(w, (mode) => rawCall(w, mode, type, { prompt: PLAIN, run_in_background: background }, { agent }));
-        soft(problems, () => assert.ok(isDeny(pair.default.stdout), `control, ${label}: default mode refuses ${show(pair.default.stdout)}`));
+        soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
         sameBytes(problems, label, pair.plan, pair.default);
       }
     }
@@ -213,7 +213,7 @@ test('NPM-G1 dispatch guard: an Agent call of Explore or Plan with no Piece: lin
   assertNoProblems(problems);
 });
 
-test('NPM-G2 dispatch guard: an Agent call of Explore or Plan with a Piece: line (the skill\'s form) is answered in plan mode as in default mode (a refusal), whatever its run_in_background', () => {
+test('NPM-G2 dispatch guard: an Agent call of Explore or Plan with a Piece: line (the skill\'s form) is answered in plan mode as in default mode (no output), whatever its run_in_background', () => {
   const w = mkWork();
   const problems = [];
   const rows = [['no background key', undefined], ['run_in_background false', false], ['run_in_background true', true]];
@@ -222,7 +222,7 @@ test('NPM-G2 dispatch guard: an Agent call of Explore or Plan with a Piece: line
       for (const [what, background] of rows) {
         const label = `${type}, ${agent ? 'called agent' : 'main session'}, ${what}`;
         const pair = guardPair(w, (mode) => rawCall(w, mode, type, { run_in_background: background }, { agent }));
-        soft(problems, () => assert.ok(isDeny(pair.default.stdout), `control, ${label}: default mode refuses ${show(pair.default.stdout)}`));
+        soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
         sameBytes(problems, label, pair.plan, pair.default);
       }
     }
@@ -230,7 +230,7 @@ test('NPM-G2 dispatch guard: an Agent call of Explore or Plan with a Piece: line
   assertNoProblems(problems);
 });
 
-test('NPM-G3 dispatch guard: the recorded Claude Code Agent payload, with subagent_type Explore or Plan, is answered in plan mode as in default mode', () => {
+test('NPM-G3 dispatch guard: the recorded Claude Code Agent payload, with subagent_type Explore or Plan, is answered in plan mode as in default mode (no output)', () => {
   const w = mkWork();
   const recorded = readFileSync(FIXTURE, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)).find((record) => record.name === 'r1-agent-pre');
   assert.ok(recorded, 'the fixture has the line r1-agent-pre');
@@ -244,7 +244,7 @@ test('NPM-G3 dispatch guard: the recorded Claude Code Agent payload, with subage
         tool_input: { ...recorded.payload.tool_input, subagent_type: type, ...extra },
       });
       const pair = guardPair(w, makeCall);
-      soft(problems, () => assert.ok(isDeny(pair.default.stdout), `control, ${label}: default mode refuses ${show(pair.default.stdout)}`));
+      soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
       sameBytes(problems, label, pair.plan, pair.default);
     }
   }
@@ -367,15 +367,16 @@ test('NPM-H1 plan-file.mjs and plan-dispatch.mjs started through cc-hook.mjs pri
     }
     return out;
   };
+  // `prints`: whether default mode prints an answer; for Explore and Plan it prints none, as cc-hook.mjs ends plan-dispatch.mjs for them at once.
   const cases = [
-    ['plan-file.mjs, a prompt', 'plan-file.mjs', (mode) => rawPrompt(w, mode)],
-    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, 'Explore')],
-    ['plan-dispatch.mjs, Plan', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, 'Plan')],
-    ['plan-dispatch.mjs, the implementer', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, seven('implementer'))],
+    ['plan-file.mjs, a prompt', 'plan-file.mjs', (mode) => rawPrompt(w, mode), true],
+    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, 'Explore'), false],
+    ['plan-dispatch.mjs, Plan', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, 'Plan'), false],
+    ['plan-dispatch.mjs, the implementer', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, seven('implementer')), true],
   ];
-  for (const [label, script, makeInput] of cases) {
+  for (const [label, script, makeInput, prints] of cases) {
     const pair = both(script, makeInput);
-    soft(problems, () => assert.notEqual(pair.default.r.stdout, '', `control, ${label}: default mode prints`));
+    soft(problems, () => assert.equal(pair.default.r.stdout !== '', prints, `control, ${label}: default mode ${prints ? 'prints' : 'prints nothing'}, got ${show(pair.default.r.stdout)}`));
     soft(problems, () => assert.equal(pair.plan.r.stdout, pair.default.r.stdout, `${label}: plan mode printed ${show(pair.plan.r.stdout)}, default mode printed ${show(pair.default.r.stdout)}`));
     soft(problems, () => assert.deepEqual(pair.plan.files, pair.default.files, `${label}: the files of plan mode and of default mode`));
   }

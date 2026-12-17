@@ -1467,3 +1467,145 @@ test('D6 moments and reload end with exit code 0 and no stdout on an error: a st
   assertNoByte(throws, 'reload, a lead, readParent throws');
 });
 // HD-TESTS-END>>>
+
+// ============================== FG1-FG6: an Agent call of a type the plugin does not act on =======================================
+// The two hook scripts of the row `Agent` that refuse a call (dispatch-guard.mjs, plan-dispatch.mjs) act on a PreToolUse payload of an Agent call
+// when its subagent_type is missing, empty, general-purpose, claude or fork, or begins with agent-swarm (read in lower case, with blanks and `_` as `-`).
+// For another type cc-hook.mjs ends them at once, with exit code 0 and no byte, and the script does not start. `agent-type` answers for the seven
+// types alone. The timer is the same for every type. The FG tests use the helpers of the blocks above (`probe`, `front`, `run`, `timerRun`, `sealedRun`).
+//   FG1  other types: the two scripts do not start and `agent-type` prints nothing, all with exit code 0 and no stderr; general-purpose is the control
+//   FG2  the types the scripts act on start the script, with the spellings of the three names and of the plugin's, and a type that is not text
+//   FG3  the real scripts: other types get no byte and make no plan; the types of FG2 get the refusals of before
+//   FG4  the alias Task is read like Agent
+//   FG5  keeps: another event, another tool, DSH's form and the other four hook scripts get what they got before
+//   FG6  keeps, the timer: the PostToolUse and PostToolUseFailure payload of an Agent call of another type reaches the timer, and its async_launched call writes the .parent file
+
+const OTHER_TYPES = ['pr-review-toolkit:code-reviewer', 'Explore', 'Plan', 'web-fetch', 'my-reviewer', 'claude-code-guide', 'Claude Code Guide',
+  'general-purposes', 'forked', 'my-agent-swarm'];
+const ACTED_TYPES = [undefined, '', '   ', 'general-purpose', 'General Purpose', 'general_purpose', 'GENERAL-PURPOSE', ' claude ', 'Claude', 'fork', 'FORK',
+  'agent-swarm:agent-swarm-reviewer', 'agent-swarm-helper', 'Agent_Swarm:Whatever', 'agent swarm:x', 'agent-swarmer', 5, null, ['claude']];
+const GUARDS = ['dispatch-guard.mjs', 'plan-dispatch.mjs'];
+const PROBE_ANSWER = { stdout: 'a probe answer', exit: 3 };
+const label = (type) => (type === undefined ? 'no subagent_type' : `subagent_type ${JSON.stringify(type)}`);
+
+/** The PreToolUse payload of the trial line r1-agent-pre with `type` as its subagent_type (undefined: no such key), a prompt with no Piece: line, and the top-level fields of `over`. */
+function typedCall(type, over = {}) {
+  const payload = cc('r1-agent-pre');
+  payload.tool_input = { description: 'a kid', prompt: 'Find where the hooks are registered.', run_in_background: true, ...(type === undefined ? {} : { subagent_type: type }) };
+  return { ...payload, ...over };
+}
+/** The probe (see `probe`) started the script and got its answer through cc-hook.mjs. */
+function assertReaches(script, payload, what) {
+  const r = probe(script, payload, PROBE_ANSWER);
+  assert.equal(r.ran, script, `${script}, ${what}: the script did not start (exit ${r.status}, stdout ${JSON.stringify(r.stdout)})`);
+  assert.deepEqual(summary(r), { status: 3, stdout: 'a probe answer', stderr: '' }, `${script}, ${what}`);
+}
+/** The probe did not start the script, and cc-hook.mjs ended with exit code 0, no stdout and no stderr. */
+function assertPasses(script, payload, what) {
+  const r = probe(script, payload, PROBE_ANSWER);
+  assert.equal(r.ran, null, `${script}, ${what}: the script started`);
+  assert.deepEqual(summary(r), { status: 0, stdout: '', stderr: '' }, `${script}, ${what}`);
+}
+
+test('FG1 an Agent call of another type (an agent of another plugin, a built-in one, the user\'s own, and near misses of the three names and of the plugin\'s) ends the two hook scripts at once with exit code 0 and no byte, and agent-type prints nothing; general-purpose starts the script', () => {
+  const options = allOptions();
+  for (const type of OTHER_TYPES) {
+    const payload = typedCall(type);
+    for (const script of GUARDS) assertPasses(script, payload, label(type));
+    const r = run('agent-type', payload, { options });
+    assertNoByte(r, `agent-type, ${label(type)}`);
+    assert.equal(r.stderr, '', `agent-type, ${label(type)}: stderr`);
+  }
+  for (const script of GUARDS) assertReaches(script, typedCall('general-purpose'), 'control, general-purpose');
+  assert.notEqual(run('agent-type', typed('reviewer'), { options }).stdout, '', 'control: agent-type answers for a type of the plugin under the same options');
+});
+
+test('FG2 an Agent call with no type, an empty type, general-purpose, claude, fork (in any case, with blanks or _ for -, and blanks at the ends), a type that begins with agent-swarm, or a type that is not text starts the two hook scripts', () => {
+  for (const type of ACTED_TYPES) {
+    for (const script of GUARDS) assertReaches(script, typedCall(type), label(type));
+  }
+  for (const input of [undefined, null, 'text', ['claude']]) { // a tool_input that is no object holds no type
+    for (const script of GUARDS) assertReaches(script, { ...typedCall('Explore'), tool_input: input }, `tool_input ${JSON.stringify(input)}`);
+  }
+});
+
+test('FG3 through the real scripts: another type gets no byte from dispatch-guard.mjs and plan-dispatch.mjs and no plan is made; no type, general-purpose, General Purpose, claude, fork and a type of the plugin, with no Piece: line, get the refusals of before', () => {
+  const w = mkWork();
+  const planFiles = () => readdirSync(join(w.cwd, 'plan'), { recursive: true });
+  for (const type of ['pr-review-toolkit:code-reviewer', 'Explore', 'web-fetch', 'my-reviewer']) {
+    for (const script of GUARDS) {
+      w.reset();
+      const r = front(script, typedCall(type, { cwd: w.cwd }), { w });
+      assert.deepEqual(summary(r), { status: 0, stdout: '', stderr: '' }, `${script}, ${label(type)}`);
+      assert.deepEqual(planFiles(), [], `${script}, ${label(type)}: a plan was made`);
+    }
+  }
+  for (const type of [undefined, 'general-purpose', 'General Purpose', 'claude', 'fork', 'agent-swarm:agent-swarm-reviewer']) {
+    w.reset();
+    const guard = front('dispatch-guard.mjs', typedCall(type, { cwd: w.cwd }), { w });
+    assert.equal(guard.status, 0, `dispatch-guard.mjs, ${label(type)}: exit ${guard.status}: ${guard.stderr}`);
+    const refusal = JSON.parse(guard.stdout).hookSpecificOutput;
+    assert.equal(refusal.permissionDecision, 'deny', `dispatch-guard.mjs, ${label(type)}`);
+    assert.match(refusal.permissionDecisionReason, /^Blocked by dispatch-guard\.mjs: the Agent prompt has no "Piece:" line/, `dispatch-guard.mjs, ${label(type)}`);
+    w.reset();
+    const plan = front('plan-dispatch.mjs', typedCall(type, { cwd: w.cwd }), { w });
+    assert.equal(plan.status, 0, `plan-dispatch.mjs, ${label(type)}: exit ${plan.status}: ${plan.stderr}`);
+    assert.equal(JSON.parse(plan.stdout).hookSpecificOutput.permissionDecision, 'deny', `plan-dispatch.mjs, ${label(type)}`);
+    assert.ok(planFiles().some((name) => name.endsWith('PLAN.md')), `plan-dispatch.mjs, ${label(type)}: the plan of the session is made`);
+  }
+});
+
+test('FG4 the alias Task is read like Agent: another type ends the two hook scripts at once, general-purpose starts them', () => {
+  for (const script of GUARDS) {
+    assertPasses(script, typedCall('Explore', { tool_name: 'Task' }), 'Task, Explore');
+    assertPasses(script, typedCall('my-reviewer', { tool_name: 'Task' }), 'Task, my-reviewer');
+    assertReaches(script, typedCall('general-purpose', { tool_name: 'Task' }), 'Task, general-purpose');
+  }
+});
+
+test('FG5 keeps: a payload of another event, of the tool subagent or of another tool, with another type, still starts the two hook scripts; the other four hook scripts still get an Agent call of another type; DSH\'s form still gets its refusal', () => {
+  for (const script of GUARDS) {
+    assertReaches(script, typedCall('Explore', { hook_event_name: 'PostToolUse' }), 'PostToolUse, Explore');
+    assertReaches(script, typedCall('Explore', { tool_name: 'subagent' }), 'the tool subagent, Explore');
+    assertReaches(script, typedCall('Explore', { tool_name: 'Bash' }), 'the tool Bash, Explore');
+  }
+  for (const script of HOOKS.filter((name) => !GUARDS.includes(name))) assertReaches(script, typedCall('Explore'), 'Explore');
+  const w = mkWork();
+  w.reset();
+  const dsh = {
+    session_id: `session-${cc('r1-agent-pre').session_id}`, hook_event_name: 'PreToolUse', tool_name: 'subagent', cwd: w.cwd,
+    tool_input: { description: 'x', prompt: 'Find the hooks.', provider: 'anthropic', model: 'sonnet', reasoning_effort: 'high', subagent_type: 'Explore' },
+  };
+  const r = node(join(SCRIPTS, 'dispatch-guard.mjs'), [], JSON.stringify(dsh), envFor(w), w.cwd);
+  assert.equal(r.status, 0, `exit ${r.status}: ${r.stderr}`);
+  assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /^Blocked by dispatch-guard\.mjs: the subagent prompt has no "Piece:" line/);
+});
+
+test('FG6 keeps, the timer: the PostToolUse and PostToolUseFailure payload of an Agent call of another type reaches the timer as Claude Code gave it, and its async_launched call writes the launched agent\'s .parent file as the call of a type of the plugin does', () => {
+  for (const event of ['PostToolUse', 'PostToolUseFailure']) {
+    for (const type of ['pr-review-toolkit:code-reviewer', 'Explore', 'my-reviewer']) {
+      const payload = postPayload();
+      payload.hook_event_name = event;
+      payload.tool_input = { ...payload.tool_input, subagent_type: type };
+      const r = timerRun('timer', payload);
+      assert.deepEqual(r.calls.map((c) => c.fn), ['timerAnswer'], `${event}, ${label(type)}`);
+      assert.deepEqual(r.calls[0].payload, payload, `${event}, ${label(type)}: the payload as Claude Code gave it`);
+    }
+  }
+  const session = 'made-up-session-fg6';
+  const launched = 'a7000000000000007';
+  for (const [who, callerFields, parent] of [['main', {}, 'main'], ['a called agent', { agent_id: AGENT, agent_type: 'agent-swarm:agent-swarm-lead' }, AGENT]]) {
+    for (const type of ['agent-swarm:agent-swarm-helper', 'Explore', 'pr-review-toolkit:code-reviewer']) {
+      const data = join(tempRoot('cc-hook-data-'), 'plugin-data');
+      const payload = {
+        hook_event_name: 'PostToolUse', session_id: session, ...callerFields, tool_name: 'Agent',
+        tool_input: { description: 'a kid', prompt: PROMPT, subagent_type: type, run_in_background: true },
+        tool_response: { status: 'async_launched', agentId: launched },
+      };
+      assertNoByte(sealedRun('timer', payload, { data }), `timer, ${who}, ${label(type)}`);
+      const file = join(data, 'timer', session, `${launched}.parent`);
+      assert.ok(existsSync(file), `timer, ${who}, ${label(type)}: no .parent file of the launched agent`);
+      assert.equal(readFileSync(file, 'utf8'), parent, `timer, ${who}, ${label(type)}: the caller in the .parent file`);
+    }
+  }
+});

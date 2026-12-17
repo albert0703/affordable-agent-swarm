@@ -8,6 +8,10 @@
 // scope-words-guard.mjs): the payload is changed into the shape the script reads under DSH (translate below), the script
 // is run with node from this folder with the changed payload on stdin, and its stdout, stderr and exit code are the
 // ones this script gives. The six scripts are not edited; a file name that is not one of the six runs no file.
+// `dispatch-guard.mjs` and `plan-dispatch.mjs` act, on a PreToolUse payload of an Agent call, when the call's `subagent_type`
+// is missing, empty, `general-purpose`, `claude` or `fork`, or begins with `agent-swarm`. For any other type (an agent of another
+// plugin, a built-in one, the user's own) no file runs: exit code 0, no byte. The name is read in lower case, with blanks and `_`
+// as `-`. `agent-type` acts on the seven types alone, so it needs no such check.
 // `agent-type`: a PreToolUse payload of an Agent call whose `subagent_type` is one of the seven agents of this plugin gets the
 //   decision `allow` with `updatedInput`: the call's tool_input with the type's model and effort of the user's settings
 //   (settings.mjs), and, for a call made by a called agent, the caller's line at the end of the prompt; `additionalContext`
@@ -43,6 +47,9 @@ const ANTHROPIC = 'anthropic';
 const HARNESS = 'claude-code';
 const TYPES = ['lead', 'designer', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
 const AGENT_FILE = new RegExp(`^${PLUGIN}:${PLUGIN}-(${TYPES.join('|')})$`); // `subagent_type` and `agent_type` of the seven
+// The Agent types, besides a name that begins with PLUGIN, on which the hook scripts of PASS_FOREIGN act; for any other type they end at once.
+const ACTED_TYPES = new Set(['general-purpose', 'claude', 'fork']);
+const PASS_FOREIGN = new Set(['dispatch-guard.mjs', 'plan-dispatch.mjs']); // the hook scripts that end at once for another type
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // lowest first
 const LEAD_TYPES = new Set(['lead', 'designer']); // the two agent files that preload the skill (a compaction drops its text)
 // Where the `reload` text of an agent ends and its caller's line begins, the same for the prompt of a call, and where the
@@ -96,6 +103,15 @@ function translate(payload) {
   // How dispatch-guard.mjs tells a Claude Code payload from DSH's, which has no `harness` key.
   out.harness = HARNESS;
   return out;
+}
+
+// True for a PreToolUse payload of an Agent call whose `subagent_type` is not one the hook scripts act on. The type is read trimmed, in
+// lower case, with each blank and `_` as `-`; a type that is missing, empty or not text is none, and the scripts act on it.
+function isForeignCall(payload) {
+  if (payload.hook_event_name !== 'PreToolUse' || !isAgentCall(payload)) return false;
+  const type = isObject(payload.tool_input) ? payload.tool_input.subagent_type : undefined;
+  const name = typeof type === 'string' ? type.trim().toLowerCase().replace(/[\s_]/g, '-') : '';
+  return name !== '' && !ACTED_TYPES.has(name) && !name.startsWith(PLUGIN);
 }
 
 function runScript(name, payload) {
@@ -249,6 +265,7 @@ async function main() {
   let payload;
   try { payload = readPayload(); } catch (e) { return (soft ? failSoft : fail)(e.message); }
   try {
+    if (PASS_FOREIGN.has(arg) && isForeignCall(payload)) return;
     if (HOOK_SCRIPTS.has(arg)) return runScript(arg, payload);
     let out;
     if (arg === 'agent-type') out = await agentTypeAnswer(payload);
