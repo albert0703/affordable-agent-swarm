@@ -58,6 +58,8 @@ export const SPEC_TEMPLATE_FILE = join(HERE, 'spec-template.md');
 export const MAKE_FILE = join(HERE, 'plan-make.mjs');
 export const stateDir = () => process.env.PLAN_FILE_STATE_DIR || join(homedir(), '.agent-swarm', 'state');
 const DAY_MS = 24 * 60 * 60 * 1000;
+const GITIGNORE_NAME = '.gitignore';
+const GITIGNORE_TEXT = '*\n';
 const POWERSHELL_MS = 3000;
 const CLOCK_OF_NODE = ' (clock of node)';
 // `session-<uuid>` is a session the human talks to; a bare uuid is a subagent (fact 1).
@@ -279,14 +281,21 @@ function createFile(file, text) {
 }
 
 /**
- * Makes the plan folder and PLAN.md from the plan template; appends the `made` record when PLAN.md was made. Returns
- * `{ plan }`: whether this run made the file. A file that is there is not changed (the exclusive create is also what two
- * runs at the same moment race on: one makes, the other finds it). No spec file is made: the session writes them.
+ * Makes the plan folder, a `.gitignore` in it that holds the line `*` (git then leaves the folder out of its list of untracked
+ * files, the `.gitignore` too; none is written in `plan\` itself), and PLAN.md from the plan template; appends the `made` record
+ * when PLAN.md was made. Returns `{ plan }`: whether this run made the file. A file that is there is not changed, the
+ * `.gitignore` too (the exclusive create is also what two runs at the same moment race on: one makes, the other finds it); a
+ * `.gitignore` that cannot be written is noted and the plan is made without it. No spec file is made: the session writes them.
  */
 export function makePlan(ctx, t) {
   if (existsSync(ctx.planFile)) return { plan: false };
   const [local] = localTimes([t]);
   mkdirSync(ctx.planDir, { recursive: true });
+  try {
+    createFile(join(ctx.planDir, GITIGNORE_NAME), GITIGNORE_TEXT);
+  } catch (e) {
+    notes.push(`the ${GITIGNORE_NAME} of ${ctx.planDir} could not be written (${e?.code ?? e?.message ?? e}); the plan is made without it`);
+  }
   const planText = fillTemplate(ctx.sessionId, local);
   const plan = createFile(ctx.planFile, planText);
   if (plan) appendRecord(ctx.sessionId, { event: 'made', time: t.toISOString(), local, cwd: ctx.home, hash: textHash(planText) });
@@ -545,7 +554,14 @@ export function cleanUp(ctx, t) {
   }
 }
 
-/** The five conditions of section 7 for the folder `<cwd>\plan\<x>`; removes it and appends `cleaned` when they hold. */
+/** True when `path` is a file that holds what makePlan writes into a plan folder's `.gitignore`, byte for byte. */
+const isMadeGitignore = (path) => isFileAt(path) && readFileSync(path, 'utf8') === GITIGNORE_TEXT;
+
+/**
+ * The five conditions of section 7 for the folder `<cwd>\plan\<x>`; removes it and appends `cleaned` when they hold. The
+ * `.gitignore` that makePlan writes, as it was written, is not a file written in: the folder holds PLAN.md alone, or PLAN.md
+ * and that `.gitignore`.
+ */
 function cleanFolder(ctx, t, x, stateFiles, dir) {
   const named = stateFiles.filter((f) => f.startsWith(`session-${x}`) || f.startsWith(x));
   if (named.length !== 1) return;
@@ -553,7 +569,7 @@ function cleanFolder(ctx, t, x, stateFiles, dir) {
   const last = lastMadeOrCleaned(readRecordsFile(file));
   if (last?.event !== 'made' || normDir(last.cwd) !== normDir(ctx.cwd)) return;
   const folder = join(ctx.cwd, 'plan', x);
-  const inside = readdirSync(folder);
+  const inside = readdirSync(folder).filter((name) => name !== GITIGNORE_NAME || !isMadeGitignore(join(folder, name)));
   if (inside.length !== 1 || inside[0] !== 'PLAN.md') return;
   if (fileHash(join(folder, 'PLAN.md')) !== last.hash) return;
   if (!(t.getTime() - Date.parse(last.time) >= DAY_MS)) return;

@@ -20,17 +20,21 @@
 // Changed for the spec (the K9 texts of the plan and of a spec as the draft print of the warnings
 // has them, and the later plan PLAN-LATER.md): K9_SPEC and K9_PLAN quote the warnings, K9_LATER the warning of the later plan, and the tests
 // of the later plan (writtenKind, writeItems, hook C and hook A's line 1) stand at the end of this file.
+// Changed for the plan folder's own `.gitignore` (the line `*`, which keeps the folder out of git's list of untracked files): the folder
+// that hook A, hook B, the command or makePlan makes holds PLAN.md and `.gitignore`, so those tests list both; a plan a test puts in with `put`
+// is a folder of the install before this change and holds PLAN.md alone. The tests named `makePlan .gitignore catch` guard the making.
 // Run: node --test tests\plan-design2.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync, statSync } from 'node:fs';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, dirname, isAbsolute } from 'node:path';
+import { join, dirname, isAbsolute, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   p4Items, writeItems, writtenKind, specIds, stepRowsOf, pieceIds, whoCount, unfilledSet,
-  planDispatchAnswer, makeOwnPlan, fillTemplate, makePlan, sessionPaths, actContext,
+  planDispatchAnswer, makeOwnPlan, fillTemplate, makePlan, sessionPaths, actContext, takeNotes,
 } from '../plan-lib.mjs';
 
 const CH = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -362,7 +366,7 @@ test('R1 catch: no plan and no folder: a human session gets PLAN.md made and R1,
   const w = mkRoot();
   const reason = dispatch(w, PLAIN, SID);
   assert.equal(decisionOf(reason), 'R1');
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   const w2 = mkRoot();
   assert.equal(dispatch(w2, PLAIN, SUB), null);
   assert.ok(!existsSync(planDir(w2, SUB8)), 'no folder made for a subagent');
@@ -1156,16 +1160,82 @@ test('fillTemplate: a template named by the third argument is the one filled, wi
   }
 });
 
-test('makePlan: it makes PLAN.md alone and its result is { plan }; a second call finds the file and makes no file', () => {
+test('makePlan: it makes PLAN.md and a .gitignore beside it and its result is { plan }; a second call finds the file and makes no file', () => {
   const w = mkRoot();
   const ctx = sessionPaths(SID, w.cwd);
   const first = inEnv(w, () => makePlan(ctx, new Date(NOW)));
   assert.deepEqual(first, { plan: true });
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filled(TEMPLATE, SID));
   const second = inEnv(w, () => makePlan(ctx, new Date(NOW)));
   assert.deepEqual(second, { plan: false });
   assert.deepEqual(records(w, SID).map((r) => r.event), ['made']);
+});
+
+test('makePlan .gitignore catch: the file is `.gitignore` with the one line `*` in `plan\\<id8>\\` and in no other folder: the folder of the run and `plan\\` get none', () => {
+  const w = mkRoot();
+  inEnv(w, () => makePlan(sessionPaths(SID, w.cwd), new Date(NOW)));
+  assert.equal(readFileSync(join(planDir(w, ID8), '.gitignore'), 'utf8'), '*\n');
+  assert.deepEqual(readdirSync(w.cwd), ['plan'], 'the folder of the run holds plan\\ alone');
+  assert.deepEqual(readdirSync(join(w.cwd, 'plan')), [ID8], 'plan\\ holds the plan folder alone');
+});
+
+test('makePlan .gitignore catch: a .gitignore of the user in `plan\\`, one already in the plan folder, or a folder of that name there, is not changed, and the plan is made', () => {
+  const w = mkRoot();
+  writeFileSync(join(w.cwd, 'plan', '.gitignore'), 'mine\r\n');
+  put(w, { '.gitignore': 'also mine' });
+  assert.deepEqual(inEnv(w, () => makePlan(sessionPaths(SID, w.cwd), new Date(NOW))), { plan: true });
+  assert.equal(readFileSync(join(w.cwd, 'plan', '.gitignore'), 'utf8'), 'mine\r\n');
+  assert.equal(readFileSync(join(planDir(w, ID8), '.gitignore'), 'utf8'), 'also mine');
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
+  assert.deepEqual(records(w, SID).map((r) => r.event), ['made']);
+  const folder = mkRoot();
+  mkdirSync(join(planDir(folder, ID8), '.gitignore'), { recursive: true });
+  takeNotes();
+  assert.deepEqual(inEnv(folder, () => makePlan(sessionPaths(SID, folder.cwd), new Date(NOW))), { plan: true });
+  assert.deepEqual(readdirSync(planDir(folder, ID8)).sort(), ['.gitignore', 'PLAN.md']);
+  assert.ok(statSync(join(planDir(folder, ID8), '.gitignore')).isDirectory(), 'the folder is still a folder');
+  assert.deepEqual(takeNotes(), [], 'a name that is taken is not a failure to write');
+});
+
+test('makePlan .gitignore catch: a .gitignore that cannot be written does not stop the plan: PLAN.md is made, the made record is written, the result is { plan: true }, and one note names the .gitignore', () => {
+  const w = mkRoot();
+  const ctx = sessionPaths(SID, w.cwd);
+  const fs = createRequire(import.meta.url)('node:fs');
+  const real = fs.writeFileSync;
+  takeNotes();
+  // plan-lib.mjs imports writeFileSync from node:fs: the stand-in reaches it through syncBuiltinESMExports.
+  fs.writeFileSync = (file, ...rest) => {
+    if (basename(String(file)) === '.gitignore') throw Object.assign(new Error('simulated'), { code: 'EACCES' });
+    return real(file, ...rest);
+  };
+  syncBuiltinESMExports();
+  let result;
+  try {
+    result = inEnv(w, () => makePlan(ctx, new Date(NOW)));
+  } finally {
+    fs.writeFileSync = real;
+    syncBuiltinESMExports();
+  }
+  const notes = takeNotes();
+  assert.deepEqual(result, { plan: true });
+  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filled(TEMPLATE, SID));
+  assert.deepEqual(records(w, SID).map((r) => r.event), ['made']);
+  assert.equal(notes.length, 1, notes.join('\n'));
+  assert.match(notes[0], /\.gitignore.*EACCES.*the plan is made without it/);
+});
+
+test('hook A file making catch: the .gitignore beside PLAN.md is no spec file and no later plan: line 1 of hook A names the specs and the later plan that stand and no other file, and hook B reads the plan as before', () => {
+  const w = mkRoot();
+  runEntry(HOOK_A, upsA(SID, w), w);
+  assert.ok(existsSync(join(planDir(w, ID8), '.gitignore')), 'the hook made the .gitignore');
+  assert.equal(linesOf(runEntry(HOOK_A, upsA(SID, w), w))[0], `Plan of this session: ${planFile(w, ID8)}. No spec beside it.`);
+  writeFileSync(specFileOf(w, ID8, '1'), '# a thing\n');
+  writeFileSync(laterPath(w), '# later\n');
+  assert.equal(linesOf(runEntry(HOOK_A, upsA(SID, w), w))[0], `Plan of this session: ${planFile(w, ID8)}. Specs beside it: SPEC-1.md. Later plan beside it: PLAN-LATER.md.`);
+  assert.equal(decisionOf(dispatch(w, PLAIN, SID)), 'R1');
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN-LATER.md', 'PLAN.md', 'SPEC-1.md']);
 });
 
 test('sessionPaths: its result has no specFile; the other fields are as before', () => {
@@ -1669,7 +1739,7 @@ test('hook B: R1 and R2 read the plan alone: a spec file that is wrong in its te
 
 // ---- the making of PLAN.md: hook A, hook B, the command ---------------------------------------------------------------------
 
-test('hook B file making catch, the made file: in an empty temp root hook B makes PLAN.md alone, with the path of spec-template.md in its header; the made record has no specHash (the check of the file hook A made before this rule)', () => {
+test('hook B file making catch, the made file: in an empty temp root hook B makes PLAN.md and a .gitignore, with the path of spec-template.md in its header; the made record has no specHash (the check of the file hook A made before this rule)', () => {
   const w = mkRoot();
   const r = runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: PLAIN }, cwd: w.cwd }, w);
   assert.ok(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason.includes(R1_WHY));
@@ -1677,7 +1747,7 @@ test('hook B file making catch, the made file: in an empty temp root hook B make
   assert.equal(text, filled(TEMPLATE, SID));
   assert.ok(text.includes(`Holder: ${SID}, since ${winLocal(NOW)}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`), text.split('\n')[2]);
   assert.ok(!text.includes('{'), 'no field left');
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   const made = records(w, SID);
   assert.equal(made.length, 1);
   assert.deepEqual(Object.keys(made[0]).sort(), ['cwd', 'event', 'hash', 'local', 'time']);
@@ -1685,7 +1755,7 @@ test('hook B file making catch, the made file: in an empty temp root hook B make
   assert.ok(made[0].hash && !('specHash' in made[0]));
 });
 
-test('hook A file making catch, the made file: in an empty temp root, with no `plan\\hooks-on`, hook A makes PLAN.md alone, with the path of spec-template.md in its header; line 1 ends `(made now)`; the made record has no specHash; the next run makes no file and no record', () => {
+test('hook A file making catch, the made file: in an empty temp root, with no `plan\\hooks-on`, hook A makes PLAN.md and a .gitignore, with the path of spec-template.md in its header; line 1 ends `(made now)`; the made record has no specHash; the next run makes no file and no record', () => {
   const w = mkRoot();
   const ls = linesOf(runEntry(HOOK_A, upsA(SID, w), w));
   assert.ok(ls.length >= 1, 'hook A printed no byte for a session the human talks to that has no plan');
@@ -1694,7 +1764,7 @@ test('hook A file making catch, the made file: in an empty temp root, with no `p
   assert.ok(text.includes(`Holder: ${SID}, since ${winLocal(NOW)}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`), text.split('\n')[2]);
   assert.ok(!text.includes('{'), 'no field left');
   assert.equal(ls[0], `Plan of this session: ${planFile(w, ID8)} (made now). No spec beside it.`);
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   const made = records(w, SID);
   assert.equal(made.length, 1);
   assert.deepEqual(Object.keys(made[0]).sort(), ['cwd', 'event', 'hash', 'local', 'time']);
@@ -1740,7 +1810,7 @@ test('hook B file making catch: no plan: PLAN.md made and R1; a PLAN.md with no 
   const r = runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: PLAIN }, cwd: w.cwd }, w);
   assert.ok(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason.includes(R1_WHY));
   assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filled(TEMPLATE, SID));
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   assert.deepEqual(records(w, SID).map((x) => x.event), ['made']);
   const w2 = mkRoot();
   const planText = planWith(ALL_SERVED, []);
@@ -1766,7 +1836,7 @@ test('hook B file making catch: a subagent with its folder and a PLAN.md gets no
   assert.ok(!existsSync(planDir(w3, SUB8)));
 });
 
-test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.md alone; the id may be bare; no id, or an id that does not match, is exit 1 with one line on stderr', () => {
+test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.md and a .gitignore; the id may be bare; no id, or an id that does not match, is exit 1 with one line on stderr', () => {
   const w = mkRoot();
   const make = (args, env = {}) => {
     const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, DSH_SESSION_ID: '', ...env };
@@ -1778,12 +1848,12 @@ test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.m
   assert.equal(a.status, 0, a.stderr);
   assert.equal(a.stdout, `Plan of this session: ${planFile(w, ID8)} (made now).\n`);
   assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filled(TEMPLATE, SID));
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   const b = make(['--id', SID]);
   assert.equal(b.stdout, `Plan of this session: ${planFile(w, ID8)} (it was there).\n`);
   const c = make(['--id', SUB]);
   assert.equal(c.status, 0);
-  assert.deepEqual(readdirSync(planDir(w, SUB8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, SUB8)).sort(), ['.gitignore', 'PLAN.md']);
   const d = make([], { DSH_SESSION_ID: 'session-aaaa0003-0000-4000-8000-000000000003' });
   assert.equal(d.status, 0, 'the id from the env');
   assert.ok(existsSync(planFile(w, 'aaaa0003')));
@@ -1799,7 +1869,7 @@ test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.m
   assert.equal(lib.code, 1);
 });
 
-test('hook A file making catch: no script makes a spec file and no output line names SPEC.md: the command, hook A, hook B and hook C leave the folder with PLAN.md alone', () => {
+test('hook A file making catch: no script makes a spec file and no output line names SPEC.md: the command, hook A, hook B and hook C leave the folder with PLAN.md and .gitignore alone', () => {
   const w = mkRoot();
   const outputs = [
     spawnSync(process.execPath, [MAKE, '--id', SID], { cwd: w.cwd, env: { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW }, encoding: 'utf8' }).stdout,
@@ -1807,7 +1877,7 @@ test('hook A file making catch: no script makes a spec file and no output line n
     runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: PLAIN }, cwd: w.cwd }, w).stdout,
     runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout,
   ];
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   for (const o of outputs) assert.ok(!o.includes('SPEC.md'), o);
 });
 

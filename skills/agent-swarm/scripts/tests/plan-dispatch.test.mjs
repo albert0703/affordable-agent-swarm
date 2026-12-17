@@ -143,13 +143,13 @@ const heldPlan = () => planText({ tail: stepBlock(1, ['implementer', 'reviewer']
 
 // ---- R1 ------------------------------------------------------------------------------------------------------------
 
-test('T18: B, tool_name subagent, no plan: a deny with R1; PLAN.md alone is made, with the path of spec-template.md in its header; a made record with no specHash', () => {
+test('T18: B, tool_name subagent, no plan: a deny with R1; PLAN.md is made, with the path of spec-template.md in its header, beside a .gitignore and no spec file; a made record with no specHash', () => {
   const w = mkWork();
   const reason = denyOf(run(pre(SID, w, IMPLEMENTER), w));
   assert.equal(reason, expectedR1(w, ID8));
   assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)));
   assert.ok(readFileSync(planFile(w, ID8), 'utf8').includes(`written by ${SPEC_TEMPLATE_PATH}.`));
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md'], 'no spec file is made');
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], 'no spec file is made');
   const recs = records(w, SID);
   assert.equal(recs.length, 1);
   assert.deepEqual(recs[0], {
@@ -399,7 +399,7 @@ test('no switch b1: B, a session the human talks to with no plan file: PLAN.md i
     assert.equal(reason, expectedR1(w, ID8), label);
     const made = readFileSync(planFile(w, ID8), 'utf8');
     assert.equal(made, filledTemplate(SID, winLocal(NOW)), `PLAN.md is the template with its fields filled: ${label}`);
-    assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md'], `PLAN.md alone: ${label}`);
+    assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], `PLAN.md and its .gitignore: ${label}`);
     assert.deepEqual(planFolders(w), [ID8], `one plan folder: ${label}`);
     assert.deepEqual(records(w, SID), [{ event: 'made', time: NOW, local: winLocal(NOW), cwd: w.cwd, hash: sha(made) }], label);
     assert.equal(denyOf(run(pre(SID, w, IMPLEMENTER), w)), expectedR1(w, ID8), `again: ${label}`);

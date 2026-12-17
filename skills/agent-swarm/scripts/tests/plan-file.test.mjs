@@ -13,6 +13,10 @@
 // folder the session works in, as the package's hook A does; a bare-uuid session gets no plan from hook A): T1 is back from the
 // package's tests; T2b, T4, T15, T17, T46, `no switch c1`, `c4` and `c5` hold the package's rule instead of the silence. A plan
 // a test needs that hook A did not make is made with the command (makeFor).
+// Changed for the plan folder's own `.gitignore` (the line `*`, which keeps the folder out of git's list of untracked files): the folder a
+// script makes holds PLAN.md and `.gitignore`, so T1, T4, T29, T30 and `no switch c1` list both; a plan a test seeds with seedPlan or
+// writePlan is the folder of the install before this change, PLAN.md alone, and stays as it was. T16d, T16e, T16f and T16g
+// hold the clean up of the folder with the `.gitignore`, and T60 and T61 the making in a git repository.
 // Run: node --test tests\plan-file.test.mjs
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -251,7 +255,7 @@ const expectedR2 = (w, id8, sid, n, k, file, specName = null) => [
 
 // R1: at the next message of a session the human talks to that has no plan, hook A makes PLAN.md in the folder
 // the session works in. The folders of these tests carry no `plan\hooks-on`: R2 lets no file in the folder turn hook A on or off.
-test('T1: A, id session-<uuid>, no plan and no record: PLAN.md alone made, with the path of spec-template.md in its header; line 1 (made now, no spec beside it), a Not filled in line, no last line; a made record with no specHash', () => {
+test('T1: A, id session-<uuid>, no plan and no record: PLAN.md made beside a .gitignore, with the path of spec-template.md in its header; line 1 (made now, no spec beside it), a Not filled in line, no last line; a made record with no specHash', () => {
   const w = mkWork();
   const ls = linesOf(run(HOOK_A, ups(SID, w), w));
   assert.notEqual(ls, null, 'hook A printed no byte for a session with no plan');
@@ -262,7 +266,7 @@ test('T1: A, id session-<uuid>, no plan and no record: PLAN.md alone made, with 
   assert.ok(text.includes(`Holder: ${SID}, since ${winLocal(NOW)}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`));
   assert.ok(!text.includes('\r'), 'LF line ends');
   assert.deepEqual(planFolders(w), [ID8]);
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md'], 'no spec file is made');
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], 'no spec file is made');
   assert.deepEqual(ls, [
     line1Of(w, ID8, { plan: true }),
     NOT_FILLED_PLAN,
@@ -312,14 +316,14 @@ test('T4: A, a session the human talks to with no plan file and no record, no pl
   const r = run(HOOK_A, ups(SID, w), w);
   assert.notEqual(r.stdout, '', 'hook A printed no byte: the plan hook is silent for a session with no plan');
   assert.deepEqual(planFolders(w), [ID8]);
-  assert.deepEqual(treeOf(join(w.cwd, 'plan')), [`${ID8}/PLAN.md`]);
+  assert.deepEqual(treeOf(join(w.cwd, 'plan')), [`${ID8}/.gitignore`, `${ID8}/PLAN.md`]);
   assert.deepEqual(stateFiles(w), [`${SID}.jsonl`]);
   assert.deepEqual(records(w, SID).map((x) => x.event), ['made']);
   // a folder the session works in with no plan\ in it: the file does not need the folder to be prepared
   const b = mkBare();
   const rb = run(HOOK_A, ups(SID, b), b);
   assert.notEqual(rb.stdout, '', 'a folder with no plan\\: no byte');
-  assert.deepEqual(treeOf(join(b.cwd, 'plan')), [`${ID8}/PLAN.md`], 'plan\\<id8>\\PLAN.md made in a folder that had no plan\\');
+  assert.deepEqual(treeOf(join(b.cwd, 'plan')), [`${ID8}/.gitignore`, `${ID8}/PLAN.md`], 'plan\\<id8>\\PLAN.md and .gitignore made in a folder that had no plan\\');
   assert.deepEqual(stateFiles(b), [`${SID}.jsonl`]);
   assert.equal(linesOf(rb)[0], line1Of(b, ID8, { plan: true }));
 });
@@ -565,6 +569,74 @@ test('T16b: clean up, a folder that holds PLAN.md and a spec file (SPEC-1.md, SP
   assert.deepEqual(records(w, OTHER).map((r) => r.event), ['made', 'cleaned']);
 });
 
+test('T16d: clean up, PLAN.md and the .gitignore the scripts make (the line `*`), both untouched: made 25 hours before the folder is gone, with a cleaned record; made 23 hours before it stays', () => {
+  const w = mkWork();
+  const id8 = seedPlan(w, OTHER, { ageHours: 25, files: { '.gitignore': '*\n' } });
+  assert.deepEqual(readdirSync(planDir(w, id8)).sort(), ['.gitignore', 'PLAN.md']);
+  run(HOOK_A, ups(SID, w), w);
+  assert.ok(!existsSync(planDir(w, id8)), 'the folder is removed');
+  assert.deepEqual(records(w, OTHER).map((r) => r.event), ['made', 'cleaned']);
+  assert.ok(!existsSync(join(w.state, 'errors.log')), 'no error was logged');
+  const young = mkWork();
+  const youngId8 = seedPlan(young, OTHER, { ageHours: 23, files: { '.gitignore': '*\n' } });
+  run(HOOK_A, ups(SID, young), young);
+  assert.deepEqual(readdirSync(planDir(young, youngId8)).sort(), ['.gitignore', 'PLAN.md'], 'made 23 hours before: the folder stays');
+  assert.deepEqual(records(young, OTHER).map((r) => r.event), ['made']);
+});
+
+test('T16e: clean up, PLAN.md untouched and a .gitignore that was changed (a line added, no line end, CRLF, empty, another text, a blank line before): the folder stays, both files as they were', () => {
+  const bodies = {
+    'a line added': '*\n!PLAN.md\n', 'no line end': '*', CRLF: '*\r\n', empty: '', 'another text': 'node_modules\n', 'a blank line before': '\n*\n',
+  };
+  for (const [name, body] of Object.entries(bodies)) {
+    const w = mkWork();
+    const id8 = seedPlan(w, OTHER, { ageHours: 25, files: { '.gitignore': body } });
+    const plan = readFileSync(planFile(w, id8));
+    run(HOOK_A, ups(SID, w), w);
+    assert.deepEqual(readdirSync(planDir(w, id8)).sort(), ['.gitignore', 'PLAN.md'], `the folder stays: ${name}`);
+    assert.equal(readFileSync(join(planDir(w, id8), '.gitignore'), 'utf8'), body, `the .gitignore is as it was: ${name}`);
+    assert.ok(readFileSync(planFile(w, id8)).equals(plan), `PLAN.md is as it was: ${name}`);
+    assert.ok(!records(w, OTHER).some((r) => r.event === 'cleaned'), `no cleaned record: ${name}`);
+  }
+});
+
+test('T16f: clean up, an untouched .gitignore and a changed PLAN.md, or a spec file, or a file of another name, or a folder named .gitignore: the folder stays, and no error is logged', () => {
+  const cases = {
+    'PLAN.md changed by a byte': (w) => seedPlan(w, OTHER, { ageHours: 25, change: true, files: { '.gitignore': '*\n' } }),
+    'a spec file': (w) => seedPlan(w, OTHER, { ageHours: 25, files: { '.gitignore': '*\n', 'SPEC-1.md': '# a thing\n' } }),
+    'a file of another name': (w) => seedPlan(w, OTHER, { ageHours: 25, extra: true, files: { '.gitignore': '*\n' } }),
+    'a folder named .gitignore': (w) => {
+      const id8 = seedPlan(w, OTHER, { ageHours: 25 });
+      mkdirSync(join(planDir(w, id8), '.gitignore'));
+      return id8;
+    },
+  };
+  for (const [name, seed] of Object.entries(cases)) {
+    const w = mkWork();
+    const id8 = seed(w);
+    run(HOOK_A, ups(SID, w), w);
+    assert.ok(existsSync(planFile(w, id8)), `the folder stays: ${name}`);
+    assert.ok(!records(w, OTHER).some((r) => r.event === 'cleaned'), `no cleaned record: ${name}`);
+    assert.ok(!existsSync(join(w.state, 'errors.log')), `no error logged: ${name}`);
+  }
+});
+
+test('T16g: a plan a hook made (PLAN.md and .gitignore, not seeded) and a plan of the install before this change (PLAN.md alone), both untouched for 25 hours, are removed by the clean up of another session, each with a cleaned record', () => {
+  const w = mkWork();
+  const old = 'session-3a4b5c6d-0000-4000-8000-00000000cafe';
+  const oldId8 = seedPlan(w, old, { ageHours: 25 });
+  assert.deepEqual(readdirSync(planDir(w, oldId8)), ['PLAN.md']);
+  run(HOOK_A, ups(OTHER, w), w, { now: at(NOW, -25) });
+  const otherId8 = OTHER.slice('session-'.length, 'session-'.length + 8);
+  assert.deepEqual(readdirSync(planDir(w, otherId8)).sort(), ['.gitignore', 'PLAN.md'], 'the hook made both files');
+  run(HOOK_A, ups(SID, w), w);
+  assert.ok(!existsSync(planDir(w, otherId8)), 'the folder the hook made is removed');
+  assert.ok(!existsSync(planDir(w, oldId8)), 'the folder with PLAN.md alone is removed');
+  assert.deepEqual(records(w, OTHER).map((r) => r.event), ['made', 'cleaned']);
+  assert.deepEqual(records(w, old).map((r) => r.event), ['made', 'cleaned']);
+  assert.deepEqual(planFolders(w), [ID8], 'the plan of the session of the run is the one folder left');
+});
+
 test('T17: A for a session whose last record is cleaned: the plan file is made again', () => {
   const w = mkWork();
   mkdirSync(w.state, { recursive: true });
@@ -623,7 +695,7 @@ test('T28: the time (section 9): the command through the command form with no PL
   assert.equal(r.stdout, `Plan of this session: ${planFile(w, ID8)} (made now).\n`);
 });
 
-test('T29: two runs of the command for one session started at the same moment, no plan: one PLAN.md equal to the template filled and no other file; the two runs exit 0; one says made now', async () => {
+test('T29: two runs of the command for one session started at the same moment, no plan: one PLAN.md equal to the template filled, one .gitignore and no other file; the two runs exit 0; one says made now', async () => {
   const w = mkWork();
   const start = () => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [MAKE], { cwd: w.cwd, env: { ...envFor(w), DSH_SESSION_ID: SID }, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -639,16 +711,78 @@ test('T29: two runs of the command for one session started at the same moment, n
   for (const r of runs) assert.equal(r.status, 0, r.stderr);
   assert.equal(runs.filter((r) => r.stdout.includes('(made now)')).length, 1, 'one run made it, the other found it');
   assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)));
-  assert.deepEqual(readdirSync(planDir(w, ID8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   assert.equal(records(w, SID).filter((r) => r.event === 'made').length, 1, 'one run made it, the other found it');
   assert.ok(!('specHash' in records(w, SID).filter((r) => r.event === 'made')[0]), 'the made record holds no hash of a spec');
   assert.deepEqual(records(w, SID).map((r) => r.event), ['made'], 'no spec record');
   assert.ok(!existsSync(join(w.state, 'errors.log')));
 });
 
+// ---- the plan folder in a git repository -----------------------------------------------------------------------------
+
+const HAVE_GIT = spawnSync('git', ['--version']).status === 0;
+/** `git <args>` in `dir` with no config of the user's (a global ignore file could hide `plan\`); asserts exit 0; the stdout. */
+function git(dir, ...args) {
+  const home = dirname(dir);
+  const config = join(home, 'gitconfig');
+  if (!existsSync(config)) writeFileSync(config, '');
+  const r = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1' },
+  });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+}
+/** A folder per test that is a git repository with one commit (a README) and no `plan\` in it. */
+function mkRepo() {
+  const w = mkBare();
+  git(w.cwd, 'init', '-q');
+  writeFileSync(join(w.cwd, 'README.md'), 'x\n');
+  git(w.cwd, 'add', '-A');
+  git(w.cwd, 'commit', '-q', '-m', 'first');
+  return w;
+}
+
+test('T60: in a fresh git repository `git status --porcelain` is empty after plan-make.mjs, after hook A and after hook B (a repository each), and the folder holds PLAN.md and .gitignore; control: PLAN.md alone, as the install before this change made it, is listed as untracked', { skip: !HAVE_GIT && 'git is not installed' }, () => {
+  const makers = {
+    'plan-make.mjs': (w) => makeFor(w, SID),
+    'hook A': (w) => run(HOOK_A, ups(SID, w), w),
+    'hook B': (w) => run(HOOK_B, pre(SID, w, { description: 'x', prompt: 'agent-swarm: implementer\nTask: x' }), w),
+  };
+  for (const [name, make] of Object.entries(makers)) {
+    const w = mkRepo();
+    make(w);
+    assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], `the plan is made: ${name}`);
+    assert.equal(git(w.cwd, 'status', '--porcelain'), '', `git lists nothing: ${name}`);
+    assert.equal(git(w.cwd, 'status', '--porcelain', '--ignored').trim(), '!! plan/', `git lists the folder as ignored: ${name}`);
+  }
+  const old = mkRepo();
+  writePlan(old, ID8, filledTemplate(SID, '2026-12-02 07:00'));
+  assert.equal(git(old.cwd, 'status', '--porcelain').trim(), '?? plan/', 'control: a plan folder with PLAN.md alone is untracked');
+});
+
+test('T61: a .gitignore of the user in plan\\ and one at the top of the repository keep their bytes when hook A makes a plan; plan\\ gets no .gitignore of ours, the plan folder gets one with the line `*`; git status is empty', { skip: !HAVE_GIT && 'git is not installed' }, () => {
+  const w = mkRepo();
+  const top = 'node_modules\n';
+  const inPlan = 'keep-me\r\nthis\n';
+  writeFileSync(join(w.cwd, '.gitignore'), top);
+  mkdirSync(join(w.cwd, 'plan'));
+  writeFileSync(join(w.cwd, 'plan', '.gitignore'), inPlan);
+  git(w.cwd, 'add', '-A');
+  git(w.cwd, 'commit', '-q', '-m', 'ignore files');
+  run(HOOK_A, ups(SID, w), w);
+  assert.equal(readFileSync(join(w.cwd, '.gitignore'), 'utf8'), top, 'the .gitignore at the top of the repository');
+  assert.equal(readFileSync(join(w.cwd, 'plan', '.gitignore'), 'utf8'), inPlan, 'the .gitignore of the user in plan\\');
+  assert.deepEqual(readdirSync(join(w.cwd, 'plan')).sort(), ['.gitignore', ID8], 'plan\\ holds the user\'s file and the plan folder');
+  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
+  assert.equal(readFileSync(join(planDir(w, ID8), '.gitignore'), 'utf8'), '*\n');
+  assert.equal(git(w.cwd, 'status', '--porcelain'), '', 'git lists nothing');
+});
+
 // ---- section 12: the command, and the hooks on a subagent that made its plan with it ---------------------------------
 
-test('T30: the command, DSH_SESSION_ID a bare uuid, no plan: PLAN.md alone with the uuid in its Holder line, made now, a made record with no specHash in <uuid>.jsonl; then it was there, bytes as before', () => {
+test('T30: the command, DSH_SESSION_ID a bare uuid, no plan: PLAN.md and a .gitignore, the uuid in the Holder line, made now, a made record with no specHash in <uuid>.jsonl; then it was there, bytes as before', () => {
   const w = mkWork();
   const first = runMake(w, SUB);
   assert.equal(first.status, 0, first.stderr);
@@ -656,7 +790,7 @@ test('T30: the command, DSH_SESSION_ID a bare uuid, no plan: PLAN.md alone with 
   assert.equal(first.stdout, `Plan of this session: ${file} (made now).\n`);
   const text = readFileSync(file, 'utf8');
   assert.equal(text, filledTemplate(SUB, winLocal(NOW)));
-  assert.deepEqual(readdirSync(planDir(w, SUB8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(planDir(w, SUB8)).sort(), ['.gitignore', 'PLAN.md']);
   assert.ok(text.includes(`Holder: ${SUB}, since`));
   assert.ok(text.includes(`written by ${SPEC_TEMPLATE_PATH}.`), 'the path of spec-template.md stands in the Holder line');
   assert.deepEqual(records(w, SUB), [{ event: 'made', time: NOW, local: winLocal(NOW), cwd: w.cwd, hash: sha(text) }]);
@@ -1071,7 +1205,7 @@ test('no switch c1: A makes the plan: a session the human talks to with no plan 
     assert.notEqual(r.stdout, '', `no byte: ${state}`);
     assert.deepEqual(linesOf(r), [line1Of(w, ID8, { plan: true }), NOT_FILLED_PLAN], state);
     assert.deepEqual(planFolders(w), [ID8], `the plan folder is made: ${state}`);
-    assert.deepEqual(treeOf(join(w.cwd, 'plan')), [`${ID8}/PLAN.md`], `PLAN.md alone is made: ${state}`);
+    assert.deepEqual(treeOf(join(w.cwd, 'plan')), [`${ID8}/.gitignore`, `${ID8}/PLAN.md`], `PLAN.md and .gitignore are made: ${state}`);
     assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)), state);
     assert.deepEqual(stateFiles(w), [`${SID}.jsonl`], `the state file: ${state}`);
     assert.deepEqual(records(w, SID).map((x) => [x.event, x.cwd]), [['made', w.cwd]], `one made record: ${state}`);
@@ -1080,7 +1214,7 @@ test('no switch c1: A makes the plan: a session the human talks to with no plan 
   const b = mkBare();
   const r = run(HOOK_A, ups(SID, b), b);
   assert.deepEqual(linesOf(r), [line1Of(b, ID8, { plan: true }), NOT_FILLED_PLAN], 'a folder with no plan\\');
-  assert.deepEqual(treeOf(join(b.cwd, 'plan')), [`${ID8}/PLAN.md`], 'plan\\<id8>\\PLAN.md made in a folder that had no plan\\');
+  assert.deepEqual(treeOf(join(b.cwd, 'plan')), [`${ID8}/.gitignore`, `${ID8}/PLAN.md`], 'plan\\<id8>\\PLAN.md and .gitignore made in a folder that had no plan\\');
   assert.deepEqual(stateFiles(b), [`${SID}.jsonl`]);
 });
 

@@ -65,13 +65,13 @@ const planFile = (w, id8) => join(w.cwd, 'plan', id8, 'PLAN.md');
 /** The id in the Holder line of the plan of `id8`: the text between `Holder: ` and `, since `. */
 const holderOf = (w, id8) => readFileSync(planFile(w, id8), 'utf8').match(/^Holder: (.*?), since /m)?.[1];
 
-/** The run made the plan of the folder `id8` and no other: exit 0, the one line of the command, PLAN.md alone, the holder `holder`. */
+/** The run made the plan of the folder `id8` and no other: exit 0, the one line of the command, PLAN.md and its .gitignore, the holder `holder`. */
 function assertMade(w, r, id8, holder, label) {
   assert.equal(r.status, 0, `${label}: exit ${r.status}: ${r.stderr}`);
   assert.equal(r.stdout, `Plan of this session: ${planFile(w, id8)} (made now).\n`, label);
   assert.equal(r.stderr, '', label);
   assert.deepEqual(planFolders(w), [id8], `${label}: the plan folders`);
-  assert.deepEqual(readdirSync(join(w.cwd, 'plan', id8)), ['PLAN.md'], label);
+  assert.deepEqual(readdirSync(join(w.cwd, 'plan', id8)).sort(), ['.gitignore', 'PLAN.md'], label);
   assert.equal(holderOf(w, id8), holder, `${label}: the Holder line`);
 }
 /** The run made no plan and failed: exit 1, nothing on stdout, a line on stderr, no plan folder. */
@@ -119,7 +119,7 @@ test('CLAUDE_CODE_SESSION_ID alone, a bare uuid: the plan is the one of session-
   assert.deepEqual(planFolders(w), [CC8], 'the folder is named by the first 8 characters of the uuid');
   assert.equal(r.stdout, `Plan of this session: ${planFile(w, CC8)} (made now).\n`);
   assert.equal(r.stderr, '');
-  assert.deepEqual(readdirSync(join(w.cwd, 'plan', CC8)), ['PLAN.md']);
+  assert.deepEqual(readdirSync(join(w.cwd, 'plan', CC8)).sort(), ['.gitignore', 'PLAN.md']);
   assert.equal(holderOf(w, CC8), `session-${CC_UUID}`, 'the Holder line has session- in front of the bare uuid');
 });
 
