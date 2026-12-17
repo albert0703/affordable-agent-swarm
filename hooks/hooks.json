@@ -2,8 +2,7 @@
   "hooks": {
     "SessionStart": [
       { "hooks": [
-        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" map", "timeout": 20 },
-        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" moments", "timeout": 20 }
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" map", "timeout": 20 }
       ] },
       { "matcher": "compact", "hooks": [
         { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" reload", "timeout": 20 },

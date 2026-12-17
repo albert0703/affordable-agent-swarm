@@ -885,7 +885,7 @@ test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handle
   const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   assert.deepEqual(Object.keys(hooks), ['hooks'], 'top-level keys');
   const expectedRows = [
-    ['SessionStart', '(none)', ['map', 'moments']],
+    ['SessionStart', '(none)', ['map']],
     ['SessionStart', 'compact', ['reload', 'called-files.mjs']],
     ['UserPromptSubmit', '(none)', ['plan-file.mjs']], // the parent's change of shared part 3 (row HE): called-files.mjs leaves this group
     ['PreToolUse', 'Agent', ['dispatch-guard.mjs', 'plan-dispatch.mjs', 'agent-type']],
