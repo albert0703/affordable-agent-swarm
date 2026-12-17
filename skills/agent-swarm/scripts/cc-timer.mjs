@@ -1,29 +1,28 @@
 // cc-timer.mjs - the agent timer of the Claude Code plugin of the skill agent-swarm (spec M5, M19, M24).
-// cc-hook.mjs calls the five exports below and does the printing and the exit code; no function here writes to stdout
+// cc-hook.mjs calls the four exports below and does the printing and the exit code; no function here writes to stdout
 // or stderr or ends the process. The texts are the keys of `CLAUDE_CODE` in hook-texts.mjs, filled with `fill` and `fmtMin`.
 //
 // The arguments, the same in the exports that take them:
 //   payload  the hook's stdin JSON, parsed, as Claude Code gave it (not translated)
 //   env      an object of the form of process.env; the functions read env.CLAUDE_PLUGIN_DATA and no other key
 //   now      ms since 1970
-//   marks    { thinkMs, closeMs, overdueMs } in ms; this file reads no setting
+//   marks    { thinkMs, closeMs } in ms; this file reads no setting
 // The answers:
 //   startRecord   undefined
-//   keepOverdue   a Promise of { code: 0 } or { code: 2, stderr: <text> }
 //   timerAnswer   the object to print as JSON, or null for no byte
 //   stopRecord    the object to print as JSON, or null for no byte
 //   readParent    a string or null
-// A throw inside an export gives its no-text answer (undefined, { code: 0 }, null, null, null).
+// A throw inside an export gives its no-text answer (undefined, null, null, null).
 //
 // The files, under <CLAUDE_PLUGIN_DATA>\timer\<session_id>\ . With no CLAUDE_PLUGIN_DATA in env, or a session_id that is
 // not a name of letters, digits, `.`, `_` and `-` (and not `.` or `..`), an export gives its no-text answer and writes nothing.
 //   <agent_id>.json              the run record: agentId, agentType, sessionId, firstStart, run, runStart, wakes (written for the seven agents of the skill alone)
 //   <agent_id>.parent            the caller's agent id, or `main`
-//   <agent_id>.<run>.<name>      a claim, made with openSync(path, 'wx'); name: think, close, overdue, returned, keeper
+//   <agent_id>.<run>.<name>      a claim, made with openSync(path, 'wx'); name: think, close, returned
 //                                returned = the run has ended: the agent sent or handed back its report (timerAnswer 2), a TaskStop (2b), or
 //                                the final text of an agent of main that begins RETURN (stopRecord). The next SubagentStart opens run + 1.
-//   ..\timer.log                 one line per mark given: <ISO time> <agent_id> <mark> run <n> to <agent_id or main> by <hook or clock>
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync, writeSync } from 'node:fs';
+//   ..\timer.log                 one line per mark given: <ISO time> <agent_id> <mark> run <n> to <agent_id> by hook
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDE_CODE, fill, fmtMin } from './hook-texts.mjs';
 
@@ -31,7 +30,6 @@ const ID = /^[A-Za-z0-9._-]+$/; // the test of called-files.mjs:196
 const RETURN_TEXT = /^\s*RETURN\b/; // no `m` flag: blanks before RETURN count, a RETURN on a later line does not
 const FIVE_TYPES = new Set(['investigator', 'implementer', 'test-writer', 'reviewer', 'helper'].map((t) => `agent-swarm:agent-swarm-${t}`));
 const SKILL_TYPES = new Set(['lead', 'designer', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'].map((t) => `agent-swarm:agent-swarm-${t}`)); // the seven agents of the skill (cc-hook.mjs's TYPES)
-const STEP_MS = 60_000;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && ID.test(v);
@@ -97,44 +95,11 @@ function scan(dir) {
   return out;
 }
 
-/** The ids of the open records whose chain of .parent files reaches `root`, however deep, in the order of `all`. */
-function openBelow(all, root) {
-  const parentById = new Map(all.map((a) => [a.id, a.parent]));
-  const reaches = (id) => {
-    const seen = new Set([id]);
-    for (let cur = parentById.get(id); typeof cur === 'string'; cur = parentById.get(cur)) {
-      if (cur === root) return true;
-      if (seen.has(cur)) return false;
-      seen.add(cur);
-    }
-    return false;
-  };
-  return all.filter((a) => a.open && a.id !== root && reaches(a.id)).map((a) => a.id);
-}
-
-function logMark(data, nowMs, agentId, mark, run, to, by) {
+function logMark(data, nowMs, agentId, mark, run) {
   try {
     mkdirSync(join(data, 'timer'), { recursive: true });
-    appendFileSync(join(data, 'timer', 'timer.log'), `${new Date(nowMs).toISOString()} ${agentId} ${mark} run ${run} to ${to} by ${by}\n`);
+    appendFileSync(join(data, 'timer', 'timer.log'), `${new Date(nowMs).toISOString()} ${agentId} ${mark} run ${run} to ${agentId} by hook\n`);
   } catch { /* a log that cannot be written does not stop the timer */ }
-}
-
-/** OVERDUE_TEXT for `child`, as the caller `caller` (an agent id or `main`) reads it. */
-function overdueText(dir, all, child, caller, overdueMs) {
-  const T = CLAUDE_CODE;
-  const below = openBelow(all, child);
-  let text = T.OVERDUE_TEXT;
-  if (below.length > 0) text = text.replace(T.CALL_SENTENCE, () => T.BELOW_SENTENCE);
-  let callerParent = null;
-  if (caller !== 'main') {
-    const rec = readRecord(dir, caller);
-    if (rec && existsSync(claimPath(dir, caller, rec.run, 'close'))) {
-      callerParent = parentOf(dir, caller);
-      const closed = callerParent !== null && callerParent !== 'main' ? T.CLOSED_SEND_SENTENCE : T.CLOSED_TEXT_SENTENCE;
-      text = text.replace(T.SEND_SENTENCE, () => closed);
-    }
-  }
-  return fill(text, { overdue: fmtMin(overdueMs), child, below: below.join(', '), parent: callerParent ?? 'main' });
 }
 
 /** startRecord: event SubagentStart. Writes the run record of an agent of the skill (agent_type one of the seven, compared as it is); prints nothing. */
@@ -163,73 +128,7 @@ export function startRecord(payload, env, now) {
   return undefined;
 }
 
-const DEFAULT_IO = {
-  now: () => Date.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  pid: process.pid,
-  alive: (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } },
-};
-
-/** keepOverdue: the keeper of one run, in the timer-start process. Waits to the overdue mark; gives the text for the caller. */
-export async function keepOverdue(payload, env, marks, io) {
-  const none = { code: 0 };
-  try {
-    const t = { ...DEFAULT_IO, ...(isObject(io) ? io : {}) };
-    if (!isObject(payload) || !isId(payload.agent_id)) return none;
-    const where = place(payload, env);
-    if (!where || !isObject(marks) || !isMark(marks.overdueMs)) return none;
-    const { data, dir } = where;
-    const id = payload.agent_id;
-    const rec = readRecord(dir, id);
-    if (!rec) return none;
-    const run = rec.run;
-
-    // 1. One keeper per run: a claim whose pid is alive stands; a claim of a dead pid takes the new pid.
-    const keeperPath = claimPath(dir, id, run, 'keeper');
-    let fd = null;
-    try { fd = openSync(keeperPath, 'wx'); } catch (e) { if (e.code !== 'EEXIST') return none; }
-    if (fd !== null) {
-      try { writeSync(fd, String(t.pid)); } finally { closeSync(fd); }
-    } else {
-      const held = Number.parseInt(readFileSync(keeperPath, 'utf8'), 10);
-      if (Number.isInteger(held) && held > 0 && t.alive(held)) return none;
-      writeFileSync(keeperPath, String(t.pid));
-    }
-
-    // 2. Sleep to runStart + overdueMs, reading the record every 60 s; stop when the run's returned claim exists or the record's run is past its own.
-    const running = () => {
-      if (existsSync(claimPath(dir, id, run, 'returned'))) return false;
-      const cur = readRecord(dir, id);
-      return cur === null || cur.run <= run; // a record that cannot be read at this moment does not end the run
-    };
-    const mark = Date.parse(rec.runStart) + marks.overdueMs;
-    for (;;) {
-      if (!running()) return none;
-      const left = mark - t.now();
-      if (!Number.isFinite(left)) return none;
-      if (left <= 0) break;
-      await t.sleep(Math.min(STEP_MS, left));
-    }
-
-    // 4. With no .parent file the caller is not known: no text. 2. With an agent id: 60 s more, for the caller's own call (timerAnswer item 4).
-    const caller = parentOf(dir, id);
-    if (caller === null) return none;
-    if (caller !== 'main') {
-      await t.sleep(STEP_MS);
-      if (!running()) return none;
-    }
-
-    // 3. The text, once per run (the claim).
-    if (!makeClaim(dir, id, run, 'overdue')) return none;
-    const text = overdueText(dir, scan(dir), id, caller, marks.overdueMs);
-    logMark(data, t.now(), id, 'overdue', run, caller, 'clock');
-    return { code: 2, stderr: caller === 'main' ? text : `${fill(CLAUDE_CODE.RELAY_TEXT, { caller })}\n${text}` };
-  } catch {
-    return none;
-  }
-}
-
-/** timerAnswer: events PostToolUse and PostToolUseFailure. Items 1, 2, 2b, 3, 4 of M5; the answer is item 5. */
+/** timerAnswer: events PostToolUse and PostToolUseFailure. Items 1, 2, 2b, 3 of M5; the answer is item 4. */
 export function timerAnswer(payload, env, now, marks) {
   try {
     if (!isObject(payload)) return null;
@@ -290,26 +189,15 @@ export function timerAnswer(payload, env, now, marks) {
           let template = own.parent !== null && own.parent !== 'main' ? T.CLOSE_TEXT : T.CLOSE_TEXT_MAIN;
           if (below.length === 0) template = template.replace(T.CLOSE_BELOW_SENTENCE, () => '');
           texts.push(fill(template, { ...vars, below: below.join(', ') }));
-          logMark(data, now, agentId, 'close', own.rec.run, agentId, 'hook');
+          logMark(data, now, agentId, 'close', own.rec.run);
         }
       } else if (e >= marks.thinkMs && makeClaim(dir, agentId, own.rec.run, 'think')) {
         texts.push(fill(T.THINK_TEXT, vars));
-        logMark(data, now, agentId, 'think', own.rec.run, agentId, 'hook');
+        logMark(data, now, agentId, 'think', own.rec.run);
       }
     }
 
-    // 4. The caller's open agents that are overdue.
-    if (isMark(marks?.overdueMs)) {
-      for (const a of all) {
-        if (!a.open || a.parent !== caller || a.id === caller) continue;
-        if (!(now - Date.parse(a.rec.runStart) >= marks.overdueMs)) continue;
-        if (!makeClaim(dir, a.id, a.rec.run, 'overdue')) continue;
-        texts.push(overdueText(dir, scan(dir), a.id, caller, marks.overdueMs));
-        logMark(data, now, a.id, 'overdue', a.rec.run, caller, 'hook');
-      }
-    }
-
-    // 5. The output.
+    // 4. The output.
     if (texts.length === 0) return null;
     return { hookSpecificOutput: { hookEventName: event, additionalContext: texts.join('\n\n') } };
   } catch {

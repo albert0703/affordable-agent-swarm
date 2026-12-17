@@ -155,7 +155,7 @@ function humanMessages(transcript) {
   return r.status === 0 && typeof r.stdout === 'string' ? r.stdout.replace(/\s+$/, '') : '';
 }
 
-// The line of the timer's minutes: MARKS_TEXT filled with the check and close marks of the user's settings (no root, no settings
+// The line of the timer's minutes: MARKS_TEXT filled with the check and close marks of the user's settings (no settings
 // file: env alone). '' when hook-texts.mjs or settings.mjs cannot be loaded, or readSettings fails: the start text then stands
 // without it. Imported at the call, so that a copy of this folder without either file still answers a DSH payload.
 async function marksLine() {

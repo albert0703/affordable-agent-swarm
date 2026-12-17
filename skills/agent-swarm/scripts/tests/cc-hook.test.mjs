@@ -702,7 +702,7 @@ const SPEC = Object.freeze({
   EFFORT_LINE: "agent-swarm settings: this <type> agent runs at effort <set effort>, the most the user's setting <key> allows, not at <named effort> as the call named.", // the hooks design
   MODEL_LINE_EXAMPLE: "agent-swarm settings: this lead agent runs on sonnet, the user's setting lead_model, not on opus as the call named.", // the settings design
   EFFORT_LINE_EXAMPLE: "agent-swarm settings: this lead agent runs at effort medium, the most the user's setting lead_effort allows, not at high as the call named.", // the hooks design
-  MARK_PROBLEM: "agent-swarm settings: close_minutes = \"ten\" is not a number of minutes above 0, so the timer uses check 30, close 60, overdue 70 minutes. Fix: claude plugin configure agent-swarm@x --values-stdin, or /plugin configure agent-swarm; see TUNING.md", // the settings design
+  MARK_PROBLEM: "agent-swarm settings: close_minutes = \"ten\" is not a number of minutes above 0, so the timer uses check 30, close 60 minutes. Fix: claude plugin configure agent-swarm@x --values-stdin, or /plugin configure agent-swarm; see TUNING.md", // the settings design
   PROBLEM_LINE: "agent-swarm settings: <what>. Fix: <fix>", // the settings design
   FIX: "claude plugin configure <plugin id> --values-stdin, or /plugin configure agent-swarm; see TUNING.md", // the settings design
   FIX_NO_ID: "/plugin configure agent-swarm; see TUNING.md", // the settings design
@@ -770,7 +770,7 @@ function assertNoByte(r, label) {
 }
 
 // ---- the stand-in of cc-timer.mjs: a plugin-shaped copy of the scripts folder whose cc-timer.mjs records its calls -------------
-// The five exports and their answers are M5's: startRecord gives undefined, keepOverdue a Promise of { code }, the others the answer of
+// The four exports and their answers are M5's: startRecord gives undefined, the others the answer of
 // the case's config (null by default).
 const TIMER_STAND_IN = String.raw`import { appendFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -783,19 +783,12 @@ const note = (fn, args) => appendFileSync(join(here, 'timer-calls.jsonl'), JSON.
 const settings = (fn) => config[fn] ?? {};
 const sync = (fn, args) => { note(fn, args); const c = settings(fn); if (c.throw) throw new Error('stand-in ' + fn); return c.answer ?? null; };
 export function startRecord(...args) { note('startRecord', args); if (settings('startRecord').throw) throw new Error('stand-in startRecord'); return undefined; }
-export async function keepOverdue(...args) {
-  note('keepOverdue', args);
-  const c = settings('keepOverdue');
-  if (c.sleepMs) await new Promise((resolve) => setTimeout(resolve, c.sleepMs));
-  if (c.throw) throw new Error('stand-in keepOverdue');
-  return c.answer ?? { code: 0 };
-}
 export function timerAnswer(...args) { return sync('timerAnswer', args); }
 export function stopRecord(...args) { return sync('stopRecord', args); }
 export function readParent(...args) { return sync('readParent', args); }
 `;
 let timerFolder = null;
-/** `<root>\plugin\`: hooks\hooks.json with the timer-start row (timeout 86400, for a reader that is given a root) and skills\agent-swarm\scripts\ with the real scripts and the stand-in cc-timer.mjs. */
+/** `<root>\plugin\`: skills\agent-swarm\scripts\ with the real scripts and the stand-in cc-timer.mjs. */
 function timerCopy() {
   requireFront();
   if (timerFolder) return timerFolder;
@@ -803,10 +796,6 @@ function timerCopy() {
   const plugin = join(root, 'plugin');
   const scripts = join(plugin, 'skills', 'agent-swarm', 'scripts');
   mkdirSync(scripts, { recursive: true });
-  mkdirSync(join(plugin, 'hooks'));
-  writeFileSync(join(plugin, 'hooks', 'hooks.json'), JSON.stringify({
-    hooks: { SubagentStart: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs" timer-start', async: true, asyncRewake: true, timeout: 86400 }] }] },
-  }));
   for (const name of readdirSync(SCRIPTS)) {
     if (statSync(join(SCRIPTS, name)).isFile()) copyFileSync(join(SCRIPTS, name), join(scripts, name));
   }
@@ -880,7 +869,7 @@ test('W2 the error line of an unknown argument names each of the 13 arguments as
   }
 });
 
-test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handler arguments in order, timeout 20); timer-start has async, asyncRewake and timeout 86400, and no other row has either', () => {
+test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handler arguments in order, timeout 20), and no row runs on after its event (no async, no asyncRewake)', () => {
   const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   assert.deepEqual(Object.keys(hooks), ['hooks'], 'top-level keys');
   const expectedRows = [
@@ -903,14 +892,9 @@ test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handle
       for (const handler of group.hooks) {
         const m = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/agent-swarm\/scripts\/cc-hook\.mjs" (\S+)$/.exec(handler.command);
         assert.ok(m, `${key}: the command ${JSON.stringify(handler.command)}`);
-        const timerStart = m[1] === 'timer-start';
-        assert.deepEqual(Object.keys(handler).sort(), timerStart ? ['async', 'asyncRewake', 'command', 'timeout', 'type'] : ['command', 'timeout', 'type'], `${key} ${m[1]}: keys of the handler`);
+        assert.deepEqual(Object.keys(handler).sort(), ['command', 'timeout', 'type'], `${key} ${m[1]}: keys of the handler`);
         assert.equal(handler.type, 'command', `${key} ${m[1]}: type`);
-        assert.equal(handler.timeout, timerStart ? 86400 : 20, `${key} ${m[1]}: timeout`);
-        if (timerStart) {
-          assert.equal(handler.async, true, 'timer-start: async');
-          assert.equal(handler.asyncRewake, true, 'timer-start: asyncRewake');
-        }
+        assert.equal(handler.timeout, 20, `${key} ${m[1]}: timeout`);
         actual.set(key, [...(actual.get(key) ?? []), m[1]]);
       }
     }
@@ -927,15 +911,15 @@ test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handle
 });
 
 // ============================== T1-T7: the timer's arguments against the stand-in of cc-timer.mjs ================================
-const MARKS = (check, close, overdue) => ({ thinkMs: check * 60000, closeMs: close * 60000, overdueMs: overdue * 60000 });
-const DEFAULT_MARKS = { thinkMs: 1800000, closeMs: 3600000, overdueMs: 4200000 };
+const MARKS = (check, close) => ({ thinkMs: check * 60000, closeMs: close * 60000 });
+const DEFAULT_MARKS = { thinkMs: 1800000, closeMs: 3600000 };
 const callOf = (r, fn) => r.calls.find((c) => c.fn === fn);
 
 test('T1 timer: calls timerAnswer(payload, env, now, marks) once, with the payload as Claude Code gave it (no translate), CLAUDE_PLUGIN_DATA, the time in ms, and the marks of the options in ms', () => {
   const payload = postPayload();
   for (const [options, marks] of [
-    [{ check_minutes: '2', close_minutes: '5', overdue_minutes: '9' }, MARKS(2, 5, 9)],
-    [{ check_minutes: '0.5', close_minutes: '1.5', overdue_minutes: '2.5' }, MARKS(0.5, 1.5, 2.5)],
+    [{ check_minutes: '2', close_minutes: '5' }, MARKS(2, 5)],
+    [{ check_minutes: '0.5', close_minutes: '1.5' }, MARKS(0.5, 1.5)],
   ]) {
     const r = timerRun('timer', payload, { options });
     assert.equal(r.status, 0, `exit ${r.status}: ${r.stderr}`);
@@ -948,19 +932,17 @@ test('T1 timer: calls timerAnswer(payload, env, now, marks) once, with the paylo
   }
 });
 
-test('T2 timer and timer-start pass the reader\'s marks: 30, 60 and 70 minutes in ms with no option or an empty one, and the three defaults when a mark is wrong or the marks do not increase', () => {
+test('T2 timer passes the reader\'s marks: 30 and 60 minutes in ms with no option or an empty one, and the two defaults when a mark is wrong or the marks do not increase', () => {
   const cases = [
     ['no option', {}, DEFAULT_MARKS],
     ['an empty check_minutes', { check_minutes: '' }, DEFAULT_MARKS],
     ['close_minutes ten', { check_minutes: '5', close_minutes: 'ten' }, DEFAULT_MARKS],
     ['check 40, close 30', { check_minutes: '40', close_minutes: '30' }, DEFAULT_MARKS],
-    ['overdue_minutes only', { overdue_minutes: '90' }, { ...DEFAULT_MARKS, overdueMs: 5400000 }],
+    ['close_minutes 90 alone', { close_minutes: '90' }, MARKS(30, 90)],
   ];
   for (const [label, options, marks] of cases) {
     const timer = timerRun('timer', postPayload(), { options });
     assert.deepEqual(callOf(timer, 'timerAnswer')?.fourth, marks, `timer, ${label}`);
-    const start = timerRun('timer-start', startPayload(), { options });
-    assert.deepEqual(callOf(start, 'keepOverdue')?.third, marks, `timer-start, ${label}`);
   }
 });
 
@@ -978,27 +960,16 @@ test('T3 timer and timer-stop print the answer of timerAnswer and stopRecord as 
   }
 });
 
-test('T4 timer-start: calls startRecord(payload, env, now), then keepOverdue(payload, env, marks) with no io; its stdout is empty; the code and the stderr text of keepOverdue are the exit code and the stderr', () => {
+test('T4 timer-start: calls startRecord(payload, env, now) and nothing after it, prints no byte and ends at once with code 0', () => {
   const payload = startPayload();
-  const options = { check_minutes: '3', close_minutes: '4', overdue_minutes: '6' };
-  const text = 'a stand-in overdue text\nsecond line, 桌面';
-  const r = timerRun('timer-start', payload, { options, config: { keepOverdue: { answer: { code: 2, stderr: text }, sleepMs: 300 } } });
-  assert.deepEqual(r.calls.map((c) => c.fn), ['startRecord', 'keepOverdue']);
-  const [start, keep] = r.calls;
-  assert.deepEqual(start.payload, payload, 'startRecord: the payload as Claude Code gave it');
-  assert.equal(start.plugin_data, r.data, 'startRecord: env.CLAUDE_PLUGIN_DATA');
-  assert.ok(Number.isInteger(start.third) && start.third >= r.before && start.third <= r.after, `startRecord: now ${start.third}`);
-  assert.deepEqual(keep.payload, payload, 'keepOverdue: the payload as Claude Code gave it');
-  assert.equal(keep.plugin_data, r.data, 'keepOverdue: env.CLAUDE_PLUGIN_DATA');
-  assert.deepEqual(keep.third, MARKS(3, 4, 6), 'keepOverdue: the marks');
-  assert.equal(keep.fourth, undefined, 'keepOverdue: no io');
-  assert.equal(r.status, 2, `exit code (stderr ${JSON.stringify(r.stderr)})`);
-  assert.equal(r.stdout, '', 'stdout');
-  assert.equal(r.stderr.replace(/\n$/, ''), text, 'stderr');
-  const quiet = timerRun('timer-start', payload, { options });
-  assert.equal(quiet.status, 0, `code 0: exit ${quiet.status}: ${quiet.stderr}`);
-  assert.equal(quiet.stdout, '', 'code 0: stdout');
-  assert.equal(quiet.stderr, '', 'code 0: stderr');
+  const r = timerRun('timer-start', payload);
+  assert.deepEqual(r.calls.map((c) => c.fn), ['startRecord']);
+  const [start] = r.calls;
+  assert.deepEqual(start.payload, payload, 'the payload as Claude Code gave it');
+  assert.equal(start.plugin_data, r.data, 'env.CLAUDE_PLUGIN_DATA');
+  assert.ok(Number.isInteger(start.third) && start.third >= r.before && start.third <= r.after, `now ${start.third}`);
+  assertNoByte(r, 'timer-start');
+  assert.equal(r.stderr, '', 'stderr');
 });
 
 test('T5 timer-stop: calls stopRecord(payload, env) once, with the payload as Claude Code gave it and CLAUDE_PLUGIN_DATA', () => {
@@ -1012,63 +983,13 @@ test('T5 timer-stop: calls stopRecord(payload, env) once, with the payload as Cl
 test('T6 timer, timer-start and timer-stop end with exit code 0 and no stdout when the function they call throws', () => {
   const cases = [
     ['timer', postPayload(), 'timerAnswer'], ['timer-stop', stopPayload(), 'stopRecord'],
-    ['timer-start', startPayload(), 'startRecord'], ['timer-start', startPayload(), 'keepOverdue'],
+    ['timer-start', startPayload(), 'startRecord'],
   ];
   for (const [arg, payload, fn] of cases) {
     const r = timerRun(arg, payload, { config: { [fn]: { throw: true } } });
     assert.ok(r.calls.some((c) => c.fn === fn), `${arg} did not call ${fn} (stdout ${JSON.stringify(r.stdout)}, stderr ${JSON.stringify(r.stderr.slice(0, 120))})`);
     assertNoByte(r, `${arg}, ${fn} throws`);
   }
-});
-
-// Ruling U1 (the fix round): a hook calls `readSettings({ harness: 'cc' })` with no root and no settingsFile, and the reader takes the plugin
-// root from env.CLAUDE_PLUGIN_ROOT, so the bound of overdue_minutes (the timeout of the timer-start row in <root>\hooks\hooks.json, less 5
-// minutes: 1435) is the one the doctor and `--print cc` show. WHAT is the span of the settings design after "Claude Code: `" (copied by
-// the test writer's edit script, not typed); DEFAULTS is the `<defaults>` of the example of the settings design.
-const OVERDUE_BOUND = Object.freeze({
-  WHAT: "overdue_minutes = 2000 is past 1435, the most the timer-start row of <root>\\hooks\\hooks.json holds (its timeout less 5 minutes), so the timer uses <defaults>",
-  DEFAULTS: 'check 30, close 60, overdue 70 minutes',
-});
-/** The problem of overdue_minutes `minutes` past the bound, with the root of the plugin named by its hooks.json. */
-const overdueWhat = (minutes, root) => OVERDUE_BOUND.WHAT.replace('2000', String(minutes)).replace('<root>\\hooks\\hooks.json', join(root, 'hooks', 'hooks.json')).replace('<defaults>', OVERDUE_BOUND.DEFAULTS);
-
-test('T7 timer and timer-start read the settings with the plugin root of CLAUDE_PLUGIN_ROOT (ruling U1): overdue_minutes 2000, past the 1435 that the timeout of 86400 in hooks.json allows, gives the three default marks, also with check_minutes and close_minutes set; with no CLAUDE_PLUGIN_ROOT it is passed as it is; 1435 is passed as it is and 1436 gives the defaults', () => {
-  const t = timerCopy();
-  const env = { CLAUDE_PLUGIN_OPTION_OVERDUE_MINUTES: '2000', CLAUDE_CONFIG_DIR: configDir() };
-  const withRoot = readSettings({ harness: 'cc', env, root: t.plugin });
-  assert.equal(withRoot.problems.length, 1, 'control: with the root of this copy the reader gives a problem');
-  assert.deepEqual(withRoot.marks, DEFAULT_MARKS, 'control: and the defaults');
-  const marksOf = (options, rooted) => ({
-    timer: callOf(sealedTimerRun('timer', postPayload(), { options, withRoot: rooted }), 'timerAnswer')?.fourth,
-    'timer-start': callOf(sealedTimerRun('timer-start', startPayload(), { options, withRoot: rooted }), 'keepOverdue')?.third,
-  });
-  const both = (marks) => ({ timer: marks, 'timer-start': marks });
-  const overdue = (minutes) => ({ ...DEFAULT_MARKS, overdueMs: minutes * 60000 });
-  const three = { check_minutes: '10', close_minutes: '20', overdue_minutes: '2000' };
-  assert.deepEqual(marksOf({ overdue_minutes: '2000' }, true), both(DEFAULT_MARKS), 'overdue_minutes 2000, CLAUDE_PLUGIN_ROOT at the root of this copy');
-  assert.deepEqual(marksOf(three, true), both(DEFAULT_MARKS), 'check 10, close 20, overdue 2000: the three take their defaults');
-  assert.deepEqual(marksOf({ overdue_minutes: '1436' }, true), both(DEFAULT_MARKS), '1436 is past the bound');
-  assert.deepEqual(marksOf({ overdue_minutes: '1435' }, true), both(overdue(1435)), '1435 is the bound and is taken as it is');
-  assert.deepEqual(marksOf({ overdue_minutes: '2000' }, false), both(overdue(2000)), 'no CLAUDE_PLUGIN_ROOT: 2000 as it is');
-  assert.deepEqual(marksOf(three, false), both({ thinkMs: 600000, closeMs: 1200000, overdueMs: 2000 * 60000 }), 'no CLAUDE_PLUGIN_ROOT: the three marks as they are');
-});
-
-test('T8 map reads the settings with the plugin root of CLAUDE_PLUGIN_ROOT (ruling U1): overdue_minutes 2000, past the 1435 that the timeout of 86400 in hooks.json allows, is the problem line of the settings design as the systemMessage; with no CLAUDE_PLUGIN_ROOT map prints no byte; 1435 gives no byte and 1436 the line', () => {
-  const t = timerCopy();
-  const start = sessionStart({ source: 'startup' });
-  const mapOf = (options, root) => sealedRun('map', start, { options, config: ENABLED_X, root });
-  const line = (minutes) => problemLine(overdueWhat(minutes, t.plugin), 'agent-swarm@x');
-  assert.deepEqual(jsonOut(mapOf({ overdue_minutes: '2000' }, t.plugin), 'map, 2000, a root'), { systemMessage: line(2000) }, 'overdue_minutes 2000, CLAUDE_PLUGIN_ROOT at a root whose hooks.json holds the timeout 86400');
-  assert.deepEqual(jsonOut(mapOf({ overdue_minutes: '1436' }, t.plugin), 'map, 1436, a root'), { systemMessage: line(1436) }, '1436 is past the bound');
-  assertNoByte(mapOf({ overdue_minutes: '1435' }, t.plugin), 'map, 1435 is the bound and is taken as it is');
-  assertNoByte(mapOf({ overdue_minutes: '2000' }), 'map, 2000, no CLAUDE_PLUGIN_ROOT');
-});
-
-test('T9 moments reads the settings with the plugin root of CLAUDE_PLUGIN_ROOT (ruling U1): with check_minutes 10, close_minutes 20 and overdue_minutes 2000, past the bound, the three marks take their defaults and the filled line says 30 and 60; with no CLAUDE_PLUGIN_ROOT it says 10 and 20', () => {
-  const start = sessionStart({ source: 'startup' });
-  const options = { check_minutes: '10', close_minutes: '20', overdue_minutes: '2000' };
-  assert.deepEqual(jsonOut(sealedRun('moments', start, { options, root: timerCopy().plugin }), 'moments, a root'), startOut(DEFAULT_MOMENTS), 'CLAUDE_PLUGIN_ROOT at a root whose hooks.json holds the timeout 86400: the defaults');
-  assert.deepEqual(jsonOut(sealedRun('moments', start, { options }), 'moments, no root'), startOut(momentsText(10, 20)), 'no CLAUDE_PLUGIN_ROOT: the minutes as set');
 });
 
 // ============================== RE1: reload through the real cc-timer.mjs ========================================================
@@ -1437,13 +1358,13 @@ function sealedRun(arg, payload, opts = {}) {
   requireFront();
   return node(FRONT, [arg], asInput(payload), sealedEnv(opts), SKILL_DIR);
 }
-/** `sealedRun` against the stand-in of cc-timer.mjs (`timerCopy`); `config` is what the stand-in answers (`readParent: { answer }` or `{ throw: true }`).; `options` are the CLAUDE_PLUGIN_OPTION_* of the run, `withRoot: false` leaves CLAUDE_PLUGIN_ROOT unset (T7) */
-function sealedTimerRun(arg, payload, { config = {}, options = {}, withRoot = true } = {}) {
+/** `sealedRun` against the stand-in of cc-timer.mjs (`timerCopy`); `config` is what the stand-in answers (`readParent: { answer }` or `{ throw: true }`). */
+function sealedTimerRun(arg, payload, { config = {} } = {}) {
   const t = timerCopy();
   const callsFile = join(t.scripts, 'timer-calls.jsonl');
   writeFileSync(join(t.scripts, 'timer-config.json'), JSON.stringify(config));
   rmSync(callsFile, { force: true });
-  const r = node(t.front, [arg], asInput(payload), sealedEnv({ options, data: TIMER_DATA, root: withRoot ? t.plugin : undefined }), t.plugin);
+  const r = node(t.front, [arg], asInput(payload), sealedEnv({ data: TIMER_DATA, root: t.plugin }), t.plugin);
   const calls = existsSync(callsFile) ? readFileSync(callsFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
   return { ...r, calls };
 }
@@ -1500,7 +1421,7 @@ test('D4 agent-type: a call whose effort equals the option\'s adds no effort lin
   assertAllow(sealedRun('agent-type', above, { options: { lead_model: 'sonnet', lead_effort: 'medium' } }), above, { model: 'sonnet', effort: 'medium' }, effortLine('lead', 'medium', 'lead_effort', 'high'), 'control: high under medium');
 });
 
-test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the front, six prints (the check, the close of an agent of an agent and of an agent of main, the overdue, the stopped text, the stop block), holds no DSH name', () => {
+test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the front, five prints (the check, the close of an agent of an agent and of an agent of main, the stopped text, the stop block), holds no DSH name', () => {
   const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
   const session = 'c0c0c011-0000-4000-8000-000000000011';
   const toolPost = (caller, extra = {}) => ({
@@ -1509,10 +1430,9 @@ test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the fro
   });
   const taskStop = toolPost(null, { tool_name: 'TaskStop', tool_input: { task_id: AGENT }, tool_response: { message: 'Successfully stopped task', task_id: AGENT, task_type: 'local_agent' } });
   const prints = [
-    ['timer, the check: an agent of a lead, 40 minutes into its run (defaults 30, 60, 70)', 'timer', toolPost(AGENT), 40, PARENT],
+    ['timer, the check: an agent of a lead, 40 minutes into its run (defaults 30, 60)', 'timer', toolPost(AGENT), 40, PARENT],
     ['timer, the close: an agent of a lead, 65 minutes', 'timer', toolPost(AGENT), 65, PARENT],
     ['timer, the close: an agent of main, 65 minutes', 'timer', toolPost(AGENT), 65, 'main'],
-    ['timer, the overdue: main\'s call, an agent of main run 75 minutes', 'timer', toolPost(null), 75, 'main'],
     ['timer, the stopped text: main stops an agent of a lead', 'timer', taskStop, 5, PARENT],
     ['timer-stop, the block: an agent of a lead ends with its RETURN', 'timer-stop', stopPayload({ session_id: session }), 5, PARENT],
   ];

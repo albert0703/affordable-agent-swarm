@@ -206,10 +206,10 @@ DSH:
 ~~~~
 
 ## SKILL.md 11, main's row for a notice of an agent it did not call
-T11, O9. A new row for main, in Claude Code only: a notice of an agent main did not call (a lead's agent: the notice names no lead) is left, and a timer text that tells main to send a text to an agent or to tell an agent is done as it says (`RELAY_TEXT`, `STOPPED_TEXT` of the hooks design, «Shared part 1»). DSH has no such row: its block is 0 lines.
+T11, O9. A new row for main, in Claude Code only: a notice of an agent main did not call (a lead's agent: the notice names no lead) is left, and a timer text that tells main to tell an agent is done as it says (`STOPPED_TEXT` of the hooks design, «Shared part 1»). DSH has no such row: its block is 0 lines.
 Claude Code:
 ~~~~
-| A `<task-notification>` of an agent you did not call; a timer text that tells you to send a text to an agent, or to tell an agent | The notice: leave it. The text: do as it says, then go on |
+| A `<task-notification>` of an agent you did not call; a timer text that tells you to tell an agent | The notice: leave it. The text: do as it says, then go on |
 ~~~~
 DSH:
 ~~~~

@@ -1,24 +1,23 @@
 // Tests for ../settings.mjs, the settings reader (piece UA of the settings design, «The cut», row UA; spec R18, M25, O15).
 //
 // The public surface the tests call, as the dispatch quotes it from the settings design section (2), :141-152:
-//   KEYS             the 17 keys, in the order of the table of (1)
+//   KEYS             the 17 keys of DSH, in the order of the table of (1); Claude Code has no overdue_minutes
 //   DEFAULTS         the table's last column of (2), frozen
-//   readSettings({ harness: 'cc' | 'dsh', env = process.env, settingsFile, root })
-//                    -> { types: { <type>: { model, provider, effort, modelSet, effortSet } }, marks: { thinkMs, closeMs, overdueMs },
-//                         marksSet, problems: [{ key, line }], pluginId }
+//   readSettings({ harness: 'cc' | 'dsh', env = process.env, settingsFile })
+//                    -> { types: { <type>: { model, provider, effort, modelSet, effortSet } }, marks: { thinkMs, closeMs }, for DSH
+//                         overdueMs too, marksSet, problems: [{ key, line }], pluginId }
 //   node settings.mjs --print cc|dsh      its lines stand at :148-152; exit 1 when there is a problem.
 // The spec's texts (the `<what>` words of (3), the print lines) are written out below as literals, word for word; a test never
 // builds an expected text with the code it checks.
 //
 // Where the module comes from: `../settings.mjs`, or the file `SETTINGS_MJS` names (a copy of the module with one check, one
 // default or one line changed). The `--print` tests copy the module into a plugin root of their own (`<tmp>/plugin/skills/
-// agent-swarm/scripts/settings.mjs`, `<tmp>/plugin/hooks/hooks.json`), so the module never reads this repository's files.
+// agent-swarm/scripts/settings.mjs`), so the module never reads this repository's files.
 //
 // What the tests read and write: temp folders only. At the top of this file HOME and USERPROFILE of the process point at a temp
 // folder, and every `CLAUDE_*` and `AGENT_SWARM_*` variable is deleted, so that a reader that ignores its `env` argument or
 // falls back to `~` meets an empty folder: no test reads the user's own `~/.claude/settings.json` or `%USERPROFILE%/.agent-swarm/`.
-// The values of a run come through `env` (`CLAUDE_PLUGIN_OPTION_<KEY>`, `CLAUDE_CONFIG_DIR`, `AGENT_SWARM_SETTINGS`), `settingsFile`
-// and `root`.
+// The values of a run come through `env` (`CLAUDE_PLUGIN_OPTION_<KEY>`, `CLAUDE_CONFIG_DIR`, `AGENT_SWARM_SETTINGS`) and `settingsFile`.
 //
 // Choices the spec leaves open, which the tests take in both readings (each is listed in the RETURN of the test writer):
 //   - `problems[].line` is `<what>. Fix: <fix>`, with or without the prefix `agent-swarm settings: `;
@@ -29,8 +28,8 @@
 // are lines of the block "As built by row UA" in the 433-line form (2042B2AA), section (2), :153-167. The block decides some of the
 // choices above (the line without a prefix, `marksSet` as three booleans, `provider` and `model` of a provider value): the tests of the
 // first pass keep both readings, the tests at the end of this file (ids Wa to Wi and Wx, pass 2) hold the block's.
-// Pass 3 (ids Y, at the end of the file) holds the rulings U1, U2, U3 (a to d) and U5 of the fix round section U; they change what
-// the block :158-:161 and the reader's lines say for: a hook call's root (U1), a mark that rounds to 0 ms (U2), the holds-an-effort
+// Pass 3 (ids Y, at the end of the file) holds the rulings U2, U3 (a to d) and U5 of the fix round section U; they change what
+// the block :158-:161 and the reader's lines say for: a mark that rounds to 0 ms (U2), the holds-an-effort
 // line (U3a, Wx16), a UTF-16LE DSH file (U3b), a Claude Code settings.json that is not JSON (U3c, Wx12) and the DSH fix of a run with
 // no USERPROFILE (U3d).
 // Run: node --test "scripts/tests/*.test.mjs"  (in skills/agent-swarm/); one file: node --test scripts/tests/settings.test.mjs
@@ -38,8 +37,6 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync, realpathSync, readFileSync } from 'node:fs';
-import nodeFs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -90,6 +87,7 @@ async function withHome(dir, fn) {
 // ---- the module -----------------------------------------------------------------------------------------------------------
 
 let loaded;
+const harnessOf = new WeakMap(); // the harness a result was read for: the two have not the same marks
 async function api() {
   assert.ok(existsSync(MODULE), `${MODULE} is not there: scripts/settings.mjs is not written (the settings design)`);
   loaded ??= await import(pathToFileURL(MODULE).href);
@@ -97,7 +95,9 @@ async function api() {
 }
 async function read(opts) {
   const { readSettings } = await api();
-  return await readSettings(opts);
+  const r = await readSettings(opts);
+  harnessOf.set(r, opts.harness);
+  return r;
 }
 
 // ---- the spec's words -----------------------------------------------------------------------------------------------------
@@ -110,8 +110,9 @@ const KEYS17 = [
 const TYPES = ['designer', 'lead', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
 const MODEL_DEFAULT = { lead: 'opus', investigator: 'opus', reviewer: 'opus', implementer: 'sonnet', 'test-writer': 'sonnet', helper: 'sonnet' };
 const MINUTE = 60000;
-const DEFAULT_MARKS = { thinkMs: 30 * MINUTE, closeMs: 60 * MINUTE, overdueMs: 70 * MINUTE };
-const DEFAULTS_TEXT = 'check 30, close 60, overdue 70 minutes';
+// Claude Code has two marks, DSH a third, overdue.
+const DEFAULT_MARKS = { cc: { thinkMs: 30 * MINUTE, closeMs: 60 * MINUTE }, dsh: { thinkMs: 30 * MINUTE, closeMs: 60 * MINUTE, overdueMs: 70 * MINUTE } };
+const DEFAULTS_TEXT = { cc: 'check 30, close 60 minutes', dsh: 'check 30, close 60, overdue 70 minutes' };
 const keyOf = (type, field) => `${type.replace('-', '_')}_${field}`;
 const splitKey = (key) => {
   const field = key.endsWith('_model') ? 'model' : 'effort';
@@ -126,12 +127,11 @@ const whatModel = (key, value, harness) =>
   `${key} = "${value}" is not opus, sonnet, haiku or fable` + (harness === 'dsh' ? ', or a <provider>/<model> that list_subagent_models prints' : '');
 const whatEffort = (key, value, harness) =>
   `${key} = "${value}" is not low, medium, high, ` + (harness === 'dsh' ? 'xhigh, max or none' : 'xhigh or max');
-const whatNotNumber = (key, value) => `${key} = "${value}" is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT}`;
-const whatOrder = (c, cl, o) => `check_minutes ${c}, close_minutes ${cl} and overdue_minutes ${o} do not increase, so the timer uses ${DEFAULTS_TEXT}`;
-const whatBoundCc = (n, bound, root) =>
-  `overdue_minutes = ${n} is past ${bound}, the most the timer-start row of ${join(root, 'hooks', 'hooks.json')} holds (its timeout less 5 minutes), so the timer uses ${DEFAULTS_TEXT}`;
+const whatNotNumber = (key, value) => `${key} = "${value}" is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT.cc}`;
+const whatOrder = (c, cl) => `check_minutes ${c} and close_minutes ${cl} do not increase, so the timer uses ${DEFAULTS_TEXT.cc}`;
+const whatOrderDsh = (c, cl, o) => `check_minutes ${c}, close_minutes ${cl} and overdue_minutes ${o} do not increase, so the timer uses ${DEFAULTS_TEXT.dsh}`;
 const whatBoundDsh = (n) =>
-  `overdue_minutes = ${n} is past 35791, the most the DSH timer holds (2147483647 ms), so the timer uses ${DEFAULTS_TEXT}`;
+  `overdue_minutes = ${n} is past 35791, the most the DSH timer holds (2147483647 ms), so the timer uses ${DEFAULTS_TEXT.dsh}`;
 const whatUnknown = (name) => `${name} is no key of agent-swarm`;
 const whatTwo = (a, b) => `two installs of agent-swarm are enabled, ${a} and ${b}`;
 const whatProviderEffort = (key, value) => {
@@ -166,28 +166,10 @@ const plug = ({ on = [], off = [], configs = {} } = {}) => ({
 });
 const X_CFG = once(() => cfgDir(plug({ on: ['agent-swarm@x'] })));
 
-/** hooks.json of a plugin root: the `timer-start` row has `timeout` seconds, the other rows 20 (the form of the hooks design shared part 3). */
-function hooksJson(timerStartTimeout) {
-  const row = (arg, extra = {}) => ({ type: 'command', command: `node "\${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs" ${arg}`, timeout: 20, ...extra });
-  return {
-    hooks: {
-      SessionStart: [{ hooks: [row('map')] }],
-      PreToolUse: [{ matcher: 'Agent', hooks: [row('agent-type')] }],
-      PostToolUse: [{ hooks: [row('timer')] }],
-      SubagentStart: [{ hooks: [row('called-files.mjs'), row('timer-start', { async: true, asyncRewake: true, timeout: timerStartTimeout })] }],
-      SubagentStop: [{ hooks: [row('timer-stop')] }],
-    },
-  };
-}
-function rootDir(timeoutSec = 86400) {
-  const r = mk('root');
-  put(join(r, 'hooks', 'hooks.json'), JSON.stringify(hooksJson(timeoutSec), null, 2));
-  return r;
-}
 /** A plugin root that also holds a copy of the module, for the `--print` runs. */
 const PLUGIN = once(() => {
   assert.ok(existsSync(MODULE), `${MODULE} is not there: scripts/settings.mjs is not written (the settings design)`);
-  const r = rootDir(86400);
+  const r = mk('root');
   const script = join(r, 'skills', 'agent-swarm', 'scripts', 'settings.mjs');
   mkdirSync(dirname(script), { recursive: true });
   copyFileSync(MODULE, script);
@@ -204,16 +186,16 @@ function dshFile(content) {
 
 const optEnv = (options) => Object.fromEntries(Object.entries(options).map(([k, v]) => [`CLAUDE_PLUGIN_OPTION_${k.toUpperCase()}`, v]));
 /** A Claude Code hook's call: the options in `env`, no `settingsFile`. */
-async function hook(options = {}, { cfg, root, env = {} } = {}) {
-  return read({ harness: 'cc', env: { USERPROFILE: HOME, HOME, ...optEnv(options), CLAUDE_CONFIG_DIR: cfg ?? (await X_CFG()), ...env }, root });
+async function hook(options = {}, { cfg, env = {} } = {}) {
+  return read({ harness: 'cc', env: { USERPROFILE: HOME, HOME, ...optEnv(options), CLAUDE_CONFIG_DIR: cfg ?? (await X_CFG()), ...env } });
 }
 /** The doctor's and the print's call: `settingsFile`. */
-async function fromFile(cfg, { root, env = {} } = {}) {
-  return read({ harness: 'cc', env: { USERPROFILE: HOME, HOME, ...env }, settingsFile: cfgFile(cfg), root });
+async function fromFile(cfg, { env = {} } = {}) {
+  return read({ harness: 'cc', env: { USERPROFILE: HOME, HOME, ...env }, settingsFile: cfgFile(cfg) });
 }
 /** The DSH call: the file named by `AGENT_SWARM_SETTINGS`. */
-async function dsh(file, { env = {}, root } = {}) {
-  return read({ harness: 'dsh', env: { USERPROFILE: HOME, HOME, AGENT_SWARM_SETTINGS: file, ...env }, root });
+async function dsh(file, { env = {} } = {}) {
+  return read({ harness: 'dsh', env: { USERPROFILE: HOME, HOME, AGENT_SWARM_SETTINGS: file, ...env } });
 }
 const baseline = once(() => hook({}));
 
@@ -239,7 +221,7 @@ function expectDefaultTypes(r, except = []) {
   }
 }
 const expectDefaultMarks = (r) => {
-  assert.deepEqual(r.marks, DEFAULT_MARKS);
+  assert.deepEqual(r.marks, DEFAULT_MARKS[harnessOf.get(r)]);
   assert.equal(marksSetAny(r), false, 'no mark is set');
 };
 
@@ -287,7 +269,8 @@ test('N1 no option in env -> no problem, no id, the seven types and the marks as
     assert.equal(typeof v.effortSet, 'boolean', `${t}.effortSet`);
     assert.equal(v.provider, undefined, `${t}.provider`);
   }
-  for (const m of ['thinkMs', 'closeMs', 'overdueMs']) assert.equal(typeof r.marks[m], 'number', m);
+  assert.deepEqual(Object.keys(r.marks), ['thinkMs', 'closeMs']);
+  for (const m of ['thinkMs', 'closeMs']) assert.equal(typeof r.marks[m], 'number', m);
   assert.ok('marksSet' in r, 'marksSet is a field of the result');
 });
 
@@ -300,7 +283,7 @@ for (const t of TYPES) {
     if (t !== 'designer') assert.equal(r.types[t].model, MODEL_DEFAULT[t]);
   });
 }
-for (const [name, ms] of [['thinkMs', 30], ['closeMs', 60], ['overdueMs', 70]]) {
+for (const [name, ms] of [['thinkMs', 30], ['closeMs', 60]]) {
   test(`N3 default of ${name} is ${ms} minutes, in ms (:128-130, :138)`, async () => {
     const r = await hook({});
     assert.equal(r.marks[name], ms * MINUTE);
@@ -476,23 +459,22 @@ test('M1 CHECK_MINUTES=0.5 -> thinkMs 30000 (":0.5 is 30 s"; :134; «The cut»)'
   const r = await hook({ check_minutes: '0.5' });
   assert.equal(r.marks.thinkMs, 30000);
   assert.equal(r.marks.closeMs, 60 * MINUTE);
-  assert.equal(r.marks.overdueMs, 70 * MINUTE);
   assert.deepEqual(r.problems, []);
   assert.equal(marksSetAny(r), true);
 });
 
-for (const [key, value, field, ms] of [['check_minutes', '29', 'thinkMs', 29 * MINUTE], ['close_minutes', '45', 'closeMs', 45 * MINUTE], ['overdue_minutes', '100', 'overdueMs', 100 * MINUTE], ['check_minutes', '1.5', 'thinkMs', 90000]]) {
-  test(`M2 ${key}=${value} alone -> ${field} ${ms}, the other two marks default, marksSet (:138)`, async () => {
+for (const [key, value, field, ms] of [['check_minutes', '29', 'thinkMs', 29 * MINUTE], ['close_minutes', '45', 'closeMs', 45 * MINUTE], ['close_minutes', '90', 'closeMs', 90 * MINUTE], ['check_minutes', '1.5', 'thinkMs', 90000]]) {
+  test(`M2 ${key}=${value} alone -> ${field} ${ms}, the other mark default, marksSet (:138)`, async () => {
     const r = await hook({ [key]: value });
     assert.equal(r.marks[field], ms);
-    for (const f of ['thinkMs', 'closeMs', 'overdueMs']) if (f !== field) assert.equal(r.marks[f], DEFAULT_MARKS[f], f);
+    for (const f of ['thinkMs', 'closeMs']) if (f !== field) assert.equal(r.marks[f], DEFAULT_MARKS.cc[f], f);
     assert.deepEqual(r.problems, []);
     assert.equal(marksSetAny(r), true);
   });
 }
 
-test('M3 the three marks 10, 20, 30 -> 600000, 1200000, 1800000 ms (:134, :138)', async () => {
-  const r = await hook({ check_minutes: '10', close_minutes: '20', overdue_minutes: '30' });
+test('M3 DSH: the three marks 10, 20, 30 -> 600000, 1200000, 1800000 ms (:134, :138)', async () => {
+  const r = await dsh(dshFile({ check_minutes: '10', close_minutes: '20', overdue_minutes: '30' }));
   assert.deepEqual(r.marks, { thinkMs: 10 * MINUTE, closeMs: 20 * MINUTE, overdueMs: 30 * MINUTE });
   assert.deepEqual(r.problems, []);
 });
@@ -512,27 +494,27 @@ test('M5 CHECK_MINUTES="" -> 30 minutes, no problem: what a hook gets after `con
 
 test('M6 CHECK_MINUTES="" with CLOSE_MINUTES=45 -> check 30 (default), close 45; "" does not spoil the others (:135)', async () => {
   const r = await hook({ check_minutes: '', close_minutes: '45' });
-  assert.deepEqual(r.marks, { thinkMs: 30 * MINUTE, closeMs: 45 * MINUTE, overdueMs: 70 * MINUTE });
+  assert.deepEqual(r.marks, { thinkMs: 30 * MINUTE, closeMs: 45 * MINUTE });
   assert.deepEqual(r.problems, []);
   assert.equal(marksSetAny(r), true);
 });
 
 for (const bad of ['ten', '-5', '0', '12abc', 'NaN', '1,5', 'one']) {
-  test(`M7 CLOSE_MINUTES=${JSON.stringify(bad)} is no number above 0 -> the three marks default, one problem on close_minutes (:134, :136, :223)`, async () => {
+  test(`M7 CLOSE_MINUTES=${JSON.stringify(bad)} is no number above 0 -> the two marks default, one problem on close_minutes (:134, :136, :223)`, async () => {
     const r = await hook({ close_minutes: bad });
     expectDefaultMarks(r);
     expectProblem(r, { key: 'close_minutes', what: whatNotNumber('close_minutes', bad), fix: fixCc('agent-swarm@x'), harness: 'cc' });
   });
 }
 
-test('M8 a bad mark takes the other two marks back to their defaults, though they are good: CHECK 10, CLOSE ten, OVERDUE 100 (:136)', async () => {
-  const r = await hook({ check_minutes: '10', close_minutes: 'ten', overdue_minutes: '100' });
+test('M8 DSH: a bad mark takes the other two marks back to their defaults, though they are good: CHECK 10, CLOSE ten, OVERDUE 100 (:136)', async () => {
+  const r = await dsh(dshFile({ check_minutes: '10', close_minutes: 'ten', overdue_minutes: '100' }));
   expectDefaultMarks(r);
   assert.equal(r.problems.length, 1);
   assert.equal(r.problems[0].key, 'close_minutes');
 });
 
-for (const key of ['check_minutes', 'overdue_minutes']) {
+for (const key of ['check_minutes', 'close_minutes']) {
   test(`M9 ${key}="-5" names ${key} in the problem (:223)`, async () => {
     const r = await hook({ [key]: '-5' });
     expectDefaultMarks(r);
@@ -544,38 +526,48 @@ test('M10 the problem line of a mark with the id of the enabled install, word fo
   const r = await hook({ close_minutes: 'ten' });
   assert.equal(
     r.problems[0].line.replace(/^agent-swarm settings: /, ''),
-    'close_minutes = "ten" is not a number of minutes above 0, so the timer uses check 30, close 60, overdue 70 minutes. Fix: claude plugin configure agent-swarm@x --values-stdin, or /plugin configure agent-swarm; see TUNING.md',
+    'close_minutes = "ten" is not a number of minutes above 0, so the timer uses check 30, close 60 minutes. Fix: claude plugin configure agent-swarm@x --values-stdin, or /plugin configure agent-swarm; see TUNING.md',
   );
 });
 
-test('M11 CHECK_MINUTES=40, CLOSE_MINUTES=30 -> the three marks default, one problem, its <what> word for word («The cut»; :224)', async () => {
+test('M11 CHECK_MINUTES=40, CLOSE_MINUTES=30 -> the two marks default, one problem, its <what> word for word («The cut»; :224)', async () => {
   const r = await hook({ check_minutes: '40', close_minutes: '30' });
   expectDefaultMarks(r);
-  expectProblem(r, { what: whatOrder(40, 30, 70), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+  expectProblem(r, { what: whatOrder(40, 30), fix: fixCc('agent-swarm@x'), harness: 'cc' });
 });
 
+for (const [name, options, c, cl] of [
+  ['check equals close (CHECK 60, close default 60)', { check_minutes: '60' }, 60, 60],
+  ['check above close (CHECK 65, close default 60)', { check_minutes: '65' }, 65, 60],
+  ['check equals close, both set (20, 20)', { check_minutes: '20', close_minutes: '20' }, 20, 20],
+]) {
+  test(`M12 marks that do not increase: ${name} -> defaults, one problem with the two as they act (:134, :224)`, async () => {
+    const r = await hook(options);
+    expectDefaultMarks(r);
+    expectProblem(r, { what: whatOrder(c, cl), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+  });
+}
 for (const [name, options, c, cl, o] of [
-  ['check equals close (CHECK 60, close default 60)', { check_minutes: '60' }, 60, 60, 70],
   ['close equals overdue (CLOSE 70, overdue default 70)', { close_minutes: '70' }, 30, 70, 70],
-  ['check above close (CHECK 65, close default 60)', { check_minutes: '65' }, 65, 60, 70],
   ['overdue below close (OVERDUE 50, close default 60)', { overdue_minutes: '50' }, 30, 60, 50],
   ['check equals close, both set (20, 20, 90)', { check_minutes: '20', close_minutes: '20', overdue_minutes: '90' }, 20, 20, 90],
   ['all three equal (10, 10, 10)', { check_minutes: '10', close_minutes: '10', overdue_minutes: '10' }, 10, 10, 10],
 ]) {
-  test(`M12 marks that do not increase: ${name} -> defaults, one problem with the three as they act (:134, :224)`, async () => {
-    const r = await hook(options);
+  test(`M12 DSH, marks that do not increase: ${name} -> defaults, one problem with the three as they act (:134, :224)`, async () => {
+    const file = dshFile(options);
+    const r = await dsh(file);
     expectDefaultMarks(r);
-    expectProblem(r, { what: whatOrder(c, cl, o), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+    expectProblem(r, { what: whatOrderDsh(c, cl, o), fix: fixDsh(file), harness: 'dsh' });
   });
 }
 
 test('M13 a mark in a problem is written as String(n): CHECK 40.50, CLOSE 30.0 -> "check_minutes 40.5, close_minutes 30" (:211, :224)', async () => {
   const r = await hook({ check_minutes: '40.50', close_minutes: '30.0' });
-  expectProblem(r, { what: whatOrder(40.5, 30, 70), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+  expectProblem(r, { what: whatOrder(40.5, 30), fix: fixCc('agent-swarm@x'), harness: 'cc' });
 });
 
-test('M14 fractions that increase are good: CHECK 0.25, CLOSE 0.5, OVERDUE 0.75 -> 15000, 30000, 45000 ms (:134)', async () => {
-  const r = await hook({ check_minutes: '0.25', close_minutes: '0.5', overdue_minutes: '0.75' });
+test('M14 DSH: fractions that increase are good: CHECK 0.25, CLOSE 0.5, OVERDUE 0.75 -> 15000, 30000, 45000 ms (:134)', async () => {
+  const r = await dsh(dshFile({ check_minutes: '0.25', close_minutes: '0.5', overdue_minutes: '0.75' }));
   assert.deepEqual(r.marks, { thinkMs: 15000, closeMs: 30000, overdueMs: 45000 });
   assert.deepEqual(r.problems, []);
 });
@@ -596,7 +588,7 @@ test('M16 a mark that is a number in the settings file of Claude Code: close_min
 test('M17 a mark that is a string in the settings file of Claude Code: "40" -> 40 minutes, "" -> default (:134, :145)', async () => {
   const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { check_minutes: '40', close_minutes: '' } } }));
   const r = await fromFile(cfg);
-  assert.deepEqual(r.marks, { thinkMs: 40 * MINUTE, closeMs: 60 * MINUTE, overdueMs: 70 * MINUTE });
+  assert.deepEqual(r.marks, { thinkMs: 40 * MINUTE, closeMs: 60 * MINUTE });
   assert.deepEqual(r.problems, []);
 });
 
@@ -609,70 +601,30 @@ test('M18 a number in a file that is not above 0: close_minutes 0 and -5 (number
   }
 });
 
-// ---- B: the keeper's bound (:147, :225; «The cut») -----------------------------------------------------------------------------
+// ---- O: Claude Code has no overdue mark --------------------------------------------------------------------------------------
 
-test('B1 OVERDUE_MINUTES=2000 with a hooks.json whose timer-start timeout is 86400 -> defaults, one problem, word for word («The cut»; :225)', async () => {
-  const root = rootDir(86400);
-  const r = await hook({ overdue_minutes: '2000' }, { root });
-  expectDefaultMarks(r);
-  expectProblem(r, { key: 'overdue_minutes', what: whatBoundCc(2000, 1435, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+test('O1 overdue_minutes is no key in Claude Code, from a hook\'s env and from the settings file: one problem that names it, the two marks stay', async () => {
+  const fromEnv = await hook({ overdue_minutes: '100', check_minutes: '20' });
+  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { overdue_minutes: '100', check_minutes: '20' } } }));
+  for (const r of [fromEnv, await fromFile(cfg)]) {
+    assert.deepEqual(r.marks, { thinkMs: 20 * MINUTE, closeMs: 60 * MINUTE });
+    expectProblem(r, { key: 'overdue_minutes', what: whatUnknown('overdue_minutes'), fix: FIX_UNKNOWN, harness: 'cc' });
+  }
 });
 
-test('B2 the bound is the timeout less 300 s, in minutes: 1435 is good, 1436 is past (:147, :225)', async () => {
-  const root = rootDir(86400);
-  const good = await hook({ overdue_minutes: '1435' }, { root });
-  assert.deepEqual(good.problems, []);
-  assert.equal(good.marks.overdueMs, 1435 * MINUTE);
-  const bad = await hook({ overdue_minutes: '1436' }, { root });
-  expectDefaultMarks(bad);
-  expectProblem(bad, { key: 'overdue_minutes', what: whatBoundCc(1436, 1435, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+test('O2 close_minutes has no upper mark in Claude Code: 70, 90 and 2000 alone are good, and the same 70 in a DSH file is past its overdue', async () => {
+  for (const n of [70, 90, 2000]) {
+    const r = await hook({ close_minutes: String(n) });
+    assert.deepEqual(r.problems, [], `close_minutes ${n}`);
+    assert.deepEqual(r.marks, { thinkMs: 30 * MINUTE, closeMs: n * MINUTE });
+  }
+  assert.equal((await dsh(dshFile({ close_minutes: 70 }))).problems.length, 1);
 });
 
-test('B3 the bound comes from the timer-start row of the root\'s hooks.json, not a fixed number: timeout 3600 -> 55 (:147)', async () => {
-  const root = rootDir(3600);
-  const good = await hook({ check_minutes: '5', close_minutes: '10', overdue_minutes: '55' }, { root });
-  assert.deepEqual(good.problems, []);
-  assert.deepEqual(good.marks, { thinkMs: 5 * MINUTE, closeMs: 10 * MINUTE, overdueMs: 55 * MINUTE });
-  const bad = await hook({ check_minutes: '5', close_minutes: '10', overdue_minutes: '56' }, { root });
-  expectDefaultMarks(bad);
-  expectProblem(bad, { key: 'overdue_minutes', what: whatBoundCc(56, 55, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
+// ---- B: the longest wait of the DSH timer (:147, :225; «The cut») -----------------------------------------------------------------
 
-test('B4 the bound reads the file of the root it is given: two roots, two bounds (:147)', async () => {
-  const a = rootDir(3600);
-  const b = rootDir(7500); // (7500 - 300) / 60 = 120
-  const opts = { check_minutes: '5', close_minutes: '10', overdue_minutes: '100' };
-  const inA = await hook(opts, { root: a });
-  assert.equal(inA.problems.length, 1, 'past 55 in root a');
-  const inB = await hook(opts, { root: b });
-  assert.deepEqual(inB.problems, []);
-  assert.equal(inB.marks.overdueMs, 100 * MINUTE);
-});
-
-test('B5 the bound applies to the settings file too (the doctor, with settingsFile and root) (:145, :147, :225)', async () => {
-  const root = rootDir(86400);
-  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { overdue_minutes: '2000' } } }));
-  const r = await fromFile(cfg, { root });
-  expectDefaultMarks(r);
-  expectProblem(r, { key: 'overdue_minutes', what: whatBoundCc(2000, 1435, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
-test('B6 a hook\'s call with no root and OVERDUE_MINUTES=2000 does not throw and gives a problems list of lines (:144, :147; whether it is a problem is not decided)', async () => {
-  const r = await hook({ overdue_minutes: '2000' });
-  assert.equal(Array.isArray(r.problems), true);
-  assert.ok(r.problems.every((p) => typeof p.line === 'string'));
-});
-
-test('B7 with a root, marks set to the default values 30, 60, 70 are set and no problem (:147)', async () => {
-  const root = rootDir(86400);
-  const r = await hook({ check_minutes: '30', close_minutes: '60', overdue_minutes: '70' }, { root });
-  assert.deepEqual(r.problems, []);
-  assert.equal(marksSetAny(r), true);
-});
-
-test('B8 DSH: the bound is 2147483647 ms, not the hooks.json of a root: overdue 100 with a root of timeout 3600 is good (:147)', async () => {
-  const root = rootDir(3600);
-  const r = await dsh(dshFile({ check_minutes: 5, close_minutes: 10, overdue_minutes: 100 }), { root });
+test('B8 DSH: overdue 100 is good (:147)', async () => {
+  const r = await dsh(dshFile({ check_minutes: 5, close_minutes: 10, overdue_minutes: 100 }));
   assert.deepEqual(r.problems, []);
   assert.equal(r.marks.overdueMs, 100 * MINUTE);
 });
@@ -767,7 +719,7 @@ test('H4 a problem and a settings.json that is not JSON: no id, the same fix (:1
 });
 
 test('H5 a problem and no enabled install in the file (a --plugin-dir load, CLAUDE_PLUGIN_ROOT set): no id, the same fix (:92, :144, :210)', async () => {
-  const r = await hook({ lead_model: 'gpt-4' }, { cfg: cfgDir({ enabledPlugins: { 'other@y': true } }), env: { CLAUDE_PLUGIN_ROOT: rootDir(86400) } });
+  const r = await hook({ lead_model: 'gpt-4' }, { cfg: cfgDir({ enabledPlugins: { 'other@y': true } }), env: { CLAUDE_PLUGIN_ROOT: mk('root') } });
   assert.equal(r.pluginId, undefined);
   expectProblem(r, { key: 'lead_model', what: whatModel('lead_model', 'gpt-4', 'cc'), fix: fixCc(undefined), harness: 'cc' });
 });
@@ -928,7 +880,7 @@ test('C11 marks in the file that do not increase -> the three default, the probl
   const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { check_minutes: '40', close_minutes: '30' } } }));
   const r = await fromFile(cfg);
   expectDefaultMarks(r);
-  expectProblem(r, { what: whatOrder(40, 30, 70), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+  expectProblem(r, { what: whatOrder(40, 30), fix: fixCc('agent-swarm@x'), harness: 'cc' });
 });
 
 // ---- D: DSH (:90, :146, :228) -----------------------------------------------------------------------------------------------
@@ -1095,11 +1047,11 @@ test('D20 DSH: a mark problem and an order problem use the DSH fix and the three
   const f1 = dshFile({ close_minutes: 'ten' });
   const r1 = await dsh(f1);
   expectDefaultMarks(r1);
-  expectProblem(r1, { key: 'close_minutes', what: whatNotNumber('close_minutes', 'ten'), fix: fixDsh(f1), harness: 'dsh' });
+  expectProblem(r1, { key: 'close_minutes', what: whatNotNumberRaw('close_minutes', '"ten"'), fix: fixDsh(f1), harness: 'dsh' });
   const f2 = dshFile({ check_minutes: 40, close_minutes: 30 });
   const r2 = await dsh(f2);
   expectDefaultMarks(r2);
-  expectProblem(r2, { what: whatOrder(40, 30, 70), fix: fixDsh(f2), harness: 'dsh' });
+  expectProblem(r2, { what: whatOrderDsh(40, 30, 70), fix: fixDsh(f2), harness: 'dsh' });
 });
 
 test('D21 DSH: "" in the file is an unset key; set values beside it still read (:135)', async () => {
@@ -1114,7 +1066,6 @@ test('D21 DSH: "" in the file is an unset key; set values beside it still read (
 // ---- X: a line for Claude Code holds no DSH name (spec B15) -----------------------------------------------------------------
 
 test('X1 every problem line the reader gives for cc holds no DSH name: dshHits(line) is [] (spec B15; :157-159)', async () => {
-  const root = rootDir(86400);
   const two = cfgDir(plug({ on: ['agent-swarm@a', 'agent-swarm@b'] }));
   const results = [
     await hook({ lead_model: 'gpt-4' }),
@@ -1124,11 +1075,11 @@ test('X1 every problem line the reader gives for cc holds no DSH name: dshHits(l
     await hook({ close_minutes: 'ten' }),
     await hook({ close_minutes: '0' }),
     await hook({ check_minutes: '40', close_minutes: '30' }),
-    await hook({ overdue_minutes: '2000' }, { root }),
+    await hook({ overdue_minutes: '2000' }),
     await hook({ lead_modle: 'sonnet' }),
     await hook({ lead_model: 'gpt-4' }, { cfg: cfgDir(null) }),
     await fromFile(two),
-    await fromFile(cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { lead_modle: 'a', overdue_minutes: '2000' } } })), { root }),
+    await fromFile(cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { lead_modle: 'a', overdue_minutes: '2000' } } }))),
   ];
   let lines = 0;
   for (const r of results) {
@@ -1159,7 +1110,7 @@ async function runPrint(harness, { cfg, dshPath, env = {} } = {}) {
 
 const SET_CC = {
   designer_model: 'haiku', lead_model: 'sonnet', lead_effort: 'high', investigator_effort: 'low', test_writer_model: 'fable',
-  test_writer_effort: 'max', helper_model: 'haiku', check_minutes: '40', overdue_minutes: '100',
+  test_writer_effort: 'max', helper_model: 'haiku', check_minutes: '40',
 };
 const printCcSet = once(() => runPrint('cc', { cfg: cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': SET_CC } })) }));
 const printCcDefault = once(async () => {
@@ -1179,7 +1130,7 @@ const printCcProblem = once(async () => {
   return { ...(await runPrint('cc', { cfg })), cfg };
 });
 const printCcMarkProblem = once(async () => {
-  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { check_minutes: '10', close_minutes: 'ten', overdue_minutes: '100' } } }));
+  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { check_minutes: '10', close_minutes: 'ten' } } }));
   return { ...(await runPrint('cc', { cfg })), cfg };
 });
 const SET_DSH = { designer_effort: 'none', lead_model: 'sonnet', investigator_model: 'haiku', helper_effort: 'none', reviewer_model: 'fable', reviewer_effort: 'medium', close_minutes: 65 };
@@ -1276,21 +1227,21 @@ test('P11 --print dsh: the effort none prints "effort none (set; no reasoning_ef
   assert.equal(p.lines[7], 'helper: model sonnet (default), effort none (set; no reasoning_effort)');
 });
 
-test('P12 --print cc, marks line, all default: "marks: check 30 (default), close 60 (default), overdue 70 (default) minutes" (:151)', async () => {
+test('P12 --print cc, marks line, all default: "marks: check 30 (default), close 60 (default) minutes" (:151)', async () => {
   const p = await printCcDefault();
-  assert.equal(p.lines[8], 'marks: check 30 (default), close 60 (default), overdue 70 (default) minutes');
+  assert.equal(p.lines[8], 'marks: check 30 (default), close 60 (default) minutes');
 });
-test('P13 --print cc, marks line with check 40 and overdue 100 set, close default (:151)', async () => {
+test('P13 --print cc, marks line with check 40 set, close default (:151)', async () => {
   const p = await printCcSet();
-  assert.equal(p.lines[8], 'marks: check 40 (set), close 60 (default), overdue 100 (set) minutes');
+  assert.equal(p.lines[8], 'marks: check 40 (set), close 60 (default) minutes');
 });
 test('P14 --print dsh, marks line with close 65 set (a number in the file) (:151)', async () => {
   const p = await printDshSet();
   assert.equal(p.lines[8], 'marks: check 30 (default), close 65 (set), overdue 70 (default) minutes');
 });
-test('P15 --print cc, after a problem on a mark the marks line shows the three defaults, each (default) (:151)', async () => {
+test('P15 --print cc, after a problem on a mark the marks line shows the two defaults, each (default) (:151)', async () => {
   const p = await printCcMarkProblem();
-  assert.equal(p.lines[8], 'marks: check 30 (default), close 60 (default), overdue 70 (default) minutes');
+  assert.equal(p.lines[8], 'marks: check 30 (default), close 60 (default) minutes');
 });
 test('P16 --print dsh with no file, marks line all default (:151)', async () => {
   const p = await printDshNoFile();
@@ -1366,7 +1317,7 @@ test('P27 --print cc with an env option set and a file without it prints the fil
   assert.equal(p.status, 0, p.stdout + p.stderr);
   assert.equal(p.lines[2], typeLine('lead', 'opus', false, 'xhigh', false));
   assert.equal(p.lines[7], typeLine('helper', 'haiku', true, 'xhigh', false));
-  assert.equal(p.lines[8], 'marks: check 30 (default), close 60 (default), overdue 70 (default) minutes');
+  assert.equal(p.lines[8], 'marks: check 30 (default), close 60 (default) minutes');
 });
 test('P28 --print cc with an env option set and a file that holds another value prints the file\'s (:152)', async () => {
   const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { lead_model: 'sonnet' } } }));
@@ -1402,15 +1353,8 @@ test('P31 every line of --print cc holds no DSH name: dshHits is [] on the defau
 // Wa..Wi are the nine places the caller listed (a to i), Wx the lines of the block that the first pass left open.
 // =================================================================================================================================
 
-const whatNotNumberRaw = (key, raw) => `${key} = ${raw} is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT}`;
+const whatNotNumberRaw = (key, raw, harness = 'dsh') => `${key} = ${raw} is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT[harness]}`;
 const USAGE_LINE = 'usage: node settings.mjs --print cc|dsh';
-
-/** A plugin root whose hooks/hooks.json is `json` (an object, or a string written as it is); null: no hooks.json. */
-function rootWithHooks(json) {
-  const r = mk('root');
-  if (json !== null) put(join(r, 'hooks', 'hooks.json'), typeof json === 'string' ? json : JSON.stringify(json, null, 2));
-  return r;
-}
 
 // ---- a: the DSH file's default folder: USERPROFILE, else HOME, else the system's home folder (block :164) --------------------
 
@@ -1474,11 +1418,11 @@ for (const [label, value, raw] of [
     expectProblem(r, { key: 'close_minutes', what: whatNotNumberRaw('close_minutes', raw), fix: fixDsh(file), harness: 'dsh' });
   });
 }
-test('Wc2 a mark that is an array in the settings file of Claude Code: overdue_minutes [70] is the "not a number" problem, bare JSON in the line (block :163, :158)', async () => {
-  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { overdue_minutes: [70] } } }));
+test('Wc2 a mark that is an array in the settings file of Claude Code: close_minutes [70] is the "not a number" problem, bare JSON in the line (block :163, :158)', async () => {
+  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { close_minutes: [70] } } }));
   const r = await fromFile(cfg);
   expectDefaultMarks(r);
-  expectProblem(r, { key: 'overdue_minutes', what: whatNotNumberRaw('overdue_minutes', '[70]'), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+  expectProblem(r, { key: 'close_minutes', what: whatNotNumberRaw('close_minutes', '[70]', 'cc'), fix: fixCc('agent-swarm@x'), harness: 'cc' });
 });
 for (const [number, raw] of [[0, '0'], [-5, '-5']]) {
   test(`Wc3 a number from a file is bare in the line: close_minutes ${raw} (block :158; :134)`, async () => {
@@ -1506,21 +1450,22 @@ for (const [label, text] of [['null', 'null'], ['an array', '[1, 2]'], ['a numbe
     expectProblem(r, { key: 'settings.json', what: `${file} is not a JSON object, so the defaults act`, fix: fixDsh(file), harness: 'dsh' });
   });
 }
-for (const [name, options, c, cl, o] of [
-  ['check 40, close 30', { check_minutes: '40', close_minutes: '30' }, 40, 30, 70],
-  ['overdue 50 below the default close 60', { overdue_minutes: '50' }, 30, 60, 50],
-  ['check 60 equal to the default close 60', { check_minutes: '60' }, 60, 60, 70],
+for (const [name, options, c, cl] of [
+  ['check 40, close 30', { check_minutes: '40', close_minutes: '30' }, 40, 30],
+  ['check 60 equal to the default close 60', { check_minutes: '60' }, 60, 60],
 ]) {
   test(`Wd3 marks that do not increase (${name}): the key is check_minutes whichever mark is the cause (block :154)`, async () => {
     const r = await hook(options);
     expectDefaultMarks(r);
-    expectProblem(r, { key: 'check_minutes', what: whatOrder(c, cl, o), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+    expectProblem(r, { key: 'check_minutes', what: whatOrder(c, cl), fix: fixCc('agent-swarm@x'), harness: 'cc' });
   });
 }
-test('Wd4 marks that do not increase in a DSH file: the key is check_minutes (block :154)', async () => {
-  const file = dshFile({ check_minutes: 40, close_minutes: 30 });
-  const r = await dsh(file);
-  expectProblem(r, { key: 'check_minutes', what: whatOrder(40, 30, 70), fix: fixDsh(file), harness: 'dsh' });
+test('Wd4 marks that do not increase in a DSH file: the key is check_minutes whichever mark is the cause (block :154)', async () => {
+  for (const [options, c, cl, o] of [[{ check_minutes: 40, close_minutes: 30 }, 40, 30, 70], [{ overdue_minutes: 50 }, 30, 60, 50]]) {
+    const file = dshFile(options);
+    const r = await dsh(file);
+    expectProblem(r, { key: 'check_minutes', what: whatOrderDsh(c, cl, o), fix: fixDsh(file), harness: 'dsh' });
+  }
 });
 test('Wd5 two installs enabled: the problem\'s key is enabledPlugins (block :154)', async () => {
   const cfg = cfgDir(plug({ on: ['agent-swarm@a', 'agent-swarm@b'] }));
@@ -1659,13 +1604,15 @@ test('Wx1 DEFAULTS is one flat frozen object keyed by the 17 keys, the marks num
   for (const key of KEYS17.slice(0, 14)) assert.equal(typeof DEFAULTS[key], 'string', key);
   assert.equal(DEFAULTS.designer_model, 'inherit');
 });
-test('Wx2 marksSet is { thinkMs, closeMs, overdueMs }, three booleans: none set, one set, three set (block :155)', async () => {
-  assert.deepEqual((await hook({})).marksSet, { thinkMs: false, closeMs: false, overdueMs: false });
-  assert.deepEqual((await hook({ close_minutes: '45' })).marksSet, { thinkMs: false, closeMs: true, overdueMs: false });
-  assert.deepEqual((await hook({ check_minutes: '10', close_minutes: '20', overdue_minutes: '30' })).marksSet, { thinkMs: true, closeMs: true, overdueMs: true });
+test('Wx2 marksSet is { thinkMs, closeMs }, and for DSH overdueMs too, each a boolean: none set, one set, all set (block :155)', async () => {
+  assert.deepEqual((await hook({})).marksSet, { thinkMs: false, closeMs: false });
+  assert.deepEqual((await hook({ close_minutes: '45' })).marksSet, { thinkMs: false, closeMs: true });
+  assert.deepEqual((await hook({ check_minutes: '10', close_minutes: '20' })).marksSet, { thinkMs: true, closeMs: true });
+  assert.deepEqual((await dsh(dshFile({}))).marksSet, { thinkMs: false, closeMs: false, overdueMs: false });
+  assert.deepEqual((await dsh(dshFile({ check_minutes: 10, close_minutes: 20, overdue_minutes: 30 }))).marksSet, { thinkMs: true, closeMs: true, overdueMs: true });
 });
-test('Wx3 marksSet after a problem on a mark or on the order: the three marks are the defaults, all three false (block :155; :136)', async () => {
-  const none = { thinkMs: false, closeMs: false, overdueMs: false };
+test('Wx3 marksSet after a problem on a mark or on the order: the marks are the defaults, all false (block :155; :136)', async () => {
+  const none = { thinkMs: false, closeMs: false };
   assert.deepEqual((await hook({ check_minutes: '10', close_minutes: 'ten' })).marksSet, none);
   assert.deepEqual((await hook({ check_minutes: '40', close_minutes: '30' })).marksSet, none);
 });
@@ -1693,36 +1640,6 @@ test('Wx6 an alias and an effort are lowercased beside a provider value, and hav
   assert.equal(r.types.lead.provider, undefined);
   assert.equal(r.types.lead.effort, 'high');
   assert.equal(r.types.helper.provider, 'claude-plan');
-});
-test('Wx7 the keeper\'s bound is checked when overdue_minutes is set: unset, the default 70 is not held to a bound of 55 (block :159)', async () => {
-  const root = rootDir(3600); // the bound is 55 minutes
-  const r = await hook({ check_minutes: '5', close_minutes: '10' }, { root });
-  assert.deepEqual(r.problems, []);
-  assert.equal(r.marks.overdueMs, 70 * MINUTE);
-  assert.deepEqual(r.marksSet, { thinkMs: true, closeMs: true, overdueMs: false });
-});
-test('Wx8 no timer-start row in the root\'s hooks.json: no bound and no problem, overdue 2000 holds (block :159)', async () => {
-  const hooks = hooksJson(86400);
-  hooks.hooks.SubagentStart = [{ hooks: [hooks.hooks.SubagentStart[0].hooks[0]] }]; // the called-files row stays, timer-start goes
-  const root = rootWithHooks(hooks);
-  const r = await hook({ overdue_minutes: '2000' }, { root });
-  assert.deepEqual(r.problems, []);
-  assert.equal(r.marks.overdueMs, 2000 * MINUTE);
-});
-test('Wx9 no hooks.json in the root: no bound and no problem; the root is the user\'s, nothing of it is created (block :159)', async () => {
-  const root = rootWithHooks(null);
-  const r = await hook({ overdue_minutes: '2000' }, { root });
-  assert.deepEqual(r.problems, []);
-  assert.equal(r.marks.overdueMs, 2000 * MINUTE);
-  assert.equal(existsSync(join(root, 'hooks')), false);
-});
-test('Wx10 a hooks.json that is not JSON, or a timer-start row whose timeout is a string: no bound and no problem (block :159)', async () => {
-  const notJson = await hook({ overdue_minutes: '2000' }, { root: rootWithHooks('{ not json') });
-  assert.deepEqual(notJson.problems, []);
-  assert.equal(notJson.marks.overdueMs, 2000 * MINUTE);
-  const stringTimeout = await hook({ overdue_minutes: '2000' }, { root: rootWithHooks(hooksJson('3600')) });
-  assert.deepEqual(stringTimeout.problems, []);
-  assert.equal(stringTimeout.marks.overdueMs, 2000 * MINUTE);
 });
 test('Wx11 cc with a settingsFile that is missing: no id, no values, no problem; env\'s options are not read (block :161)', async () => {
   const cfg = cfgDir(null);
@@ -1780,25 +1697,6 @@ test('Wx17 marks of a few milliseconds are numbers above 0: check 0.00002, close
   assert.ok(r.marks.thinkMs < r.marks.closeMs && r.marks.closeMs < r.marks.overdueMs, JSON.stringify(r.marks));
 });
 
-test('Wx18 the bound is the timeout less 300 s: a timer-start timeout of 300 gives a bound of 0, so overdue_minutes 0.001 is past 0 (form :147, :159)', async () => {
-  const root = rootDir(300);
-  const r = await hook({ check_minutes: '0.0001', close_minutes: '0.0005', overdue_minutes: '0.001' }, { root });
-  expectDefaultMarks(r);
-  expectProblem(r, { key: 'overdue_minutes', what: whatBoundCc(0.001, 0, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-test('Wx19 a row whose command ends in timer-startx is not the timer-start row: no bound, no problem; the same row named timer-start gives the bound (form :159)', async () => {
-  const renamed = hooksJson(3600);
-  const row = renamed.hooks.SubagentStart[0].hooks[1];
-  assert.ok(row.command.endsWith(' timer-start'), row.command);
-  row.command += 'x';
-  const other = await hook({ overdue_minutes: '2000' }, { root: rootWithHooks(renamed) });
-  assert.deepEqual(other.problems, []);
-  assert.equal(other.marks.overdueMs, 2000 * MINUTE);
-  const control = rootWithHooks(hooksJson(3600));
-  const bound = await hook({ overdue_minutes: '2000' }, { root: control });
-  expectProblem(bound, { key: 'overdue_minutes', what: whatBoundCc(2000, 55, control), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
 // =================================================================================================================================
 // Pass 3 (the fix round: the fix round section U, piece 2 of section R). Ids start with `Y`: Y1 holds ruling U1, Y2 U2, Y3a to Y3d
 // U3 (a to d), Y5 U5. A test of a changed behaviour fails on the reader of b48e4f7. A test whose name says `kept` holds a behaviour
@@ -1829,129 +1727,6 @@ function runNode(args, { env = {}, cwd = HOME } = {}) {
   assert.equal(run.error, undefined, String(run.error));
   return run;
 }
-
-// ---- Y1: U1, a hook's call takes the plugin root from env CLAUDE_PLUGIN_ROOT (the fix round) ------------------------------
-
-const OPTS_100 = { check_minutes: '5', close_minutes: '10', overdue_minutes: '100' };
-const noHooksRow = () => {
-  const hooks = hooksJson(86400);
-  hooks.hooks.SubagentStart = [{ hooks: [hooks.hooks.SubagentStart[0].hooks[0]] }]; // the called-files row stays, timer-start goes
-  return hooks;
-};
-
-test('Y1a ruling U1: a hook call with no root and no settingsFile takes the root from env CLAUDE_PLUGIN_ROOT: overdue_minutes 2000 against a timer-start timeout of 86400 -> marks 1800000, 3600000, 4200000 ms and the bound line with 1435', async () => {
-  const root = rootDir(86400);
-  const r = await hook({ overdue_minutes: '2000' }, { env: { CLAUDE_PLUGIN_ROOT: root } });
-  assert.deepEqual(r.marks, { thinkMs: 1800000, closeMs: 3600000, overdueMs: 4200000 }, `U1: env CLAUDE_PLUGIN_ROOT is not taken as the plugin root, so the bound is not applied to overdue_minutes 2000: marks ${JSON.stringify(r.marks)}`);
-  expectDefaultMarks(r);
-  expectProblemFor("U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, a root argument first, and reads hooks.json only when overdue_minutes is set", r, { key: 'overdue_minutes', what: whatBoundCc(2000, 1435, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
-test('Y1b ruling U1: the env root\'s bound is its timer-start timeout less 300 s, not a fixed number: timeout 3600 -> 55 good, 56 past; timeout 7500 -> 120 good, 121 past', async () => {
-  for (const [timeout, bound] of [[3600, 55], [7500, 120]]) {
-    const root = rootDir(timeout);
-    const env = { CLAUDE_PLUGIN_ROOT: root };
-    const good = await hook({ check_minutes: '5', close_minutes: '10', overdue_minutes: String(bound) }, { env });
-    assert.deepEqual(good.problems, [], `timeout ${timeout}: ${bound} is good`);
-    assert.equal(good.marks.overdueMs, bound * MINUTE);
-    const bad = await hook({ check_minutes: '5', close_minutes: '10', overdue_minutes: String(bound + 1) }, { env });
-    assert.deepEqual(bad.marks, DEFAULT_MARKS, `U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, so overdue_minutes ${bound + 1} (bound ${bound}) is refused and the marks are the defaults: ${JSON.stringify(bad.marks)}`);
-    expectProblemFor("U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, a root argument first, and reads hooks.json only when overdue_minutes is set", bad, { key: 'overdue_minutes', what: whatBoundCc(bound + 1, bound, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-  }
-});
-
-test('Y1c ruling U1: a root argument stands before the env value, in both directions (the base passes: it ignores the env root)', async () => {
-  const narrow = rootDir(3600); // the bound is 55
-  const wide = rootDir(86400); // the bound is 1435
-  const argWide = await hook(OPTS_100, { root: wide, env: { CLAUDE_PLUGIN_ROOT: narrow } });
-  assert.deepEqual(argWide.problems, [], 'the root argument (bound 1435) wins over the env root (bound 55)');
-  assert.equal(argWide.marks.overdueMs, 100 * MINUTE);
-  const argNarrow = await hook(OPTS_100, { root: narrow, env: { CLAUDE_PLUGIN_ROOT: wide } });
-  assert.deepEqual(argNarrow.marks, DEFAULT_MARKS, `U1: the root argument (bound 55) refuses overdue_minutes 100: marks ${JSON.stringify(argNarrow.marks)}`);
-  expectProblemFor("U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, a root argument first, and reads hooks.json only when overdue_minutes is set", argNarrow, { key: 'overdue_minutes', what: whatBoundCc(100, 55, narrow), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
-test('Y1d ruling U1, "with neither, the reader acts as today" (kept): no root argument and no CLAUDE_PLUGIN_ROOT -> no bound: overdue_minutes 2000 is no problem', async () => {
-  const r = await hook({ overdue_minutes: '2000' });
-  assert.deepEqual(r.problems, []);
-  assert.equal(r.marks.overdueMs, 2000 * MINUTE);
-  assert.deepEqual(r.marksSet, { thinkMs: false, closeMs: false, overdueMs: true });
-});
-
-test('Y1e ruling U1: an env root with no hooks.json, with a hooks.json that is not JSON, and with one that has no timer-start row gives no bound and no problem; the root with the row gives the problem (control)', async () => {
-  for (const [label, root] of [['no hooks.json', rootWithHooks(null)], ['not JSON', rootWithHooks('{ not json')], ['no timer-start row', rootWithHooks(noHooksRow())]]) {
-    const r = await hook({ overdue_minutes: '2000' }, { env: { CLAUDE_PLUGIN_ROOT: root } });
-    assert.deepEqual(r.problems, [], `an env root with ${label}`);
-    assert.equal(r.marks.overdueMs, 2000 * MINUTE, `an env root with ${label}`);
-  }
-  const root = rootDir(86400);
-  const control = await hook({ overdue_minutes: '2000' }, { env: { CLAUDE_PLUGIN_ROOT: root } });
-  expectProblemFor("U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, a root argument first, and reads hooks.json only when overdue_minutes is set", control, { key: 'overdue_minutes', what: whatBoundCc(2000, 1435, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
-test('Y1f ruling U1: with overdue_minutes unset the env root\'s bound is not applied to the default 70 (bound 55): no problem, overdue 70 minutes, not set; overdue_minutes 70 set is held to it (control)', async () => {
-  const root = rootDir(3600); // the bound is 55 minutes
-  const env = { CLAUDE_PLUGIN_ROOT: root };
-  const unset = await hook({ check_minutes: '5', close_minutes: '10' }, { env });
-  assert.deepEqual(unset.problems, []);
-  assert.equal(unset.marks.overdueMs, 70 * MINUTE);
-  assert.deepEqual(unset.marksSet, { thinkMs: true, closeMs: true, overdueMs: false });
-  const set = await hook({ check_minutes: '5', close_minutes: '10', overdue_minutes: '70' }, { env });
-  expectProblemFor("U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, a root argument first, and reads hooks.json only when overdue_minutes is set", set, { key: 'overdue_minutes', what: whatBoundCc(70, 55, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
-/** The paths the calls of `fn` give to the read-side functions of node:fs. The module's own imports follow the patch (syncBuiltinESMExports). */
-const SPIED = ['readFileSync', 'openSync', 'statSync', 'lstatSync', 'existsSync', 'accessSync'];
-async function fsPathsAsked(fn) {
-  const seen = [];
-  const originals = {};
-  for (const name of SPIED) {
-    originals[name] = nodeFs[name];
-    nodeFs[name] = function spied(...args) {
-      seen.push(String(args[0]));
-      return originals[name].apply(this, args);
-    };
-  }
-  syncBuiltinESMExports();
-  try {
-    await fn();
-  } finally {
-    for (const name of SPIED) nodeFs[name] = originals[name];
-    syncBuiltinESMExports();
-  }
-  return seen;
-}
-const samePath = (a, b) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
-
-test('Y1g ruling U1: hooks.json under the env root is read when overdue_minutes is set, and not when it is unset', async () => {
-  await api();
-  const cfg = await X_CFG();
-  const root = rootDir(86400);
-  const hooksPath = join(root, 'hooks', 'hooks.json');
-  const underRoot = (paths) => paths.filter((p) => resolve(p).toLowerCase().startsWith(resolve(root).toLowerCase()));
-  const whenSet = underRoot(await fsPathsAsked(() => hook({ overdue_minutes: '100' }, { cfg, env: { CLAUDE_PLUGIN_ROOT: root } })));
-  assert.ok(whenSet.some((p) => samePath(p, hooksPath)), `U1: overdue_minutes is set, so ${hooksPath} is read; the paths under the root: ${JSON.stringify(whenSet)}`);
-  const whenUnset = underRoot(await fsPathsAsked(() => hook({ check_minutes: '5', close_minutes: '10', lead_model: 'sonnet' }, { cfg, env: { CLAUDE_PLUGIN_ROOT: root } })));
-  assert.deepEqual(whenUnset, [], 'U1: overdue_minutes is unset, so nothing under the root is read');
-});
-
-test('Y1h ruling U1, "no root and no settingsFile" (reading taken): a call with a settingsFile and no root argument does not take the env root: overdue_minutes 2000 is no problem; the root as an argument gives the bound line (control)', async () => {
-  const root = rootDir(86400);
-  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { overdue_minutes: '2000' } } }));
-  const r = await fromFile(cfg, { env: { CLAUDE_PLUGIN_ROOT: root } });
-  assert.deepEqual(r.problems, []);
-  assert.equal(r.marks.overdueMs, 2000 * MINUTE);
-  const control = await fromFile(cfg, { root });
-  expectProblemFor("U1: a hook call takes its plugin root from env CLAUDE_PLUGIN_ROOT, a root argument first, and reads hooks.json only when overdue_minutes is set", control, { key: 'overdue_minutes', what: whatBoundCc(2000, 1435, root), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-});
-
-test('Y1i ruling U1: --print cc passes the plugin\'s own root, which stands before an env CLAUDE_PLUGIN_ROOT: with an env root whose bound is 55, overdue_minutes 100 is still no problem (the base passes)', async () => {
-  const cfg = cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': OPTS_100 } }));
-  const p = await runPrint('cc', { cfg, env: { CLAUDE_PLUGIN_ROOT: rootDir(3600) } });
-  assert.equal(p.status, 0, p.stdout);
-  assert.equal(p.lines[8], 'marks: check 5 (set), close 10 (set), overdue 100 (set) minutes');
-  assert.deepEqual(printedProblems(p), []);
-});
 
 // ---- Y2: U2, a mark that rounds to 0 ms (the fix round) -------------------------------------------------------------------
 
@@ -1988,8 +1763,8 @@ test('Y2b ruling U2: the same in a DSH file, as a number (0.000001) and as a str
 });
 
 for (const key of ['close_minutes', 'overdue_minutes']) {
-  test(`Y2c ruling U2: ${key} "1e-6" rounds to 0 ms: one problem on ${key} that says so, the three marks default`, async () => {
-    const r = await hook({ [key]: '1e-6' });
+  test(`Y2c ruling U2: ${key} "1e-6" rounds to 0 ms: one problem on ${key} that says so, the marks default (close in Claude Code, overdue in a DSH file)`, async () => {
+    const r = key === 'close_minutes' ? await hook({ [key]: '1e-6' }) : await dsh(dshFile({ [key]: '1e-6' }));
     expectDefaultMarks(r);
     const p = onlyProblem(r, "U2: a mark that rounds to 0 ms gets a problem that says so");
     assert.equal(p.key, key);
@@ -1997,8 +1772,8 @@ for (const key of ['close_minutes', 'overdue_minutes']) {
   });
 }
 
-test('Y2d ruling U2: a refused mark takes the other two back to their defaults: check_minutes "1e-6" with close_minutes 45 and overdue_minutes 100 -> the three defaults, none set', async () => {
-  const r = await hook({ check_minutes: '1e-6', close_minutes: '45', overdue_minutes: '100' });
+test('Y2d ruling U2, DSH: a refused mark takes the other two back to their defaults: check_minutes "1e-6" with close_minutes 45 and overdue_minutes 100 -> the three defaults, none set', async () => {
+  const r = await dsh(dshFile({ check_minutes: '1e-6', close_minutes: '45', overdue_minutes: '100' }));
   expectDefaultMarks(r);
   assert.equal(onlyProblem(r, "U2: a mark that rounds to 0 ms gets a problem that says so").key, 'check_minutes');
 });
@@ -2008,18 +1783,20 @@ for (const [raw, ms] of [['0.000009', 1], ['0.000015', 1]]) {
     const r = await hook({ check_minutes: raw });
     assert.deepEqual(r.problems, []);
     assert.equal(r.marks.thinkMs, ms);
-    assert.deepEqual(r.marksSet, { thinkMs: true, closeMs: false, overdueMs: false });
+    assert.deepEqual(r.marksSet, { thinkMs: true, closeMs: false });
   });
 }
 
 // The reviewer's pin on U2: the new line is for a mark above 0 that rounds to 0 ms; "0", 0 and a negative value keep today's line.
 for (const key of ['check_minutes', 'close_minutes', 'overdue_minutes']) {
-  test(`Y2f ruling U2 (kept, the reviewer's pin): ${key} "0", "-5" and "-0.000001" in Claude Code, and 0, -5 and -0.000001 as numbers in a DSH file, keep today's line "is not a number of minutes above 0", and not the line of a mark that rounds to 0 ms`, async () => {
+  test(`Y2f ruling U2 (kept, the reviewer's pin): ${key} "0", "-5" and "-0.000001" in Claude Code (which has no overdue_minutes), and 0, -5 and -0.000001 as numbers in a DSH file, keep today's line "is not a number of minutes above 0", and not the line of a mark that rounds to 0 ms`, async () => {
     for (const raw of ['0', '-5', '-0.000001']) {
-      const r = await hook({ [key]: raw });
-      expectDefaultMarks(r);
-      expectProblemFor(`U2 kept: ${key} "${raw}" is not above 0, its line is today's`, r, { key, what: whatNotNumber(key, raw), fix: fixCc('agent-swarm@x'), harness: 'cc' });
-      assert.doesNotMatch(r.problems[0].line, ROUNDS_TO_ZERO);
+      if (key !== 'overdue_minutes') {
+        const r = await hook({ [key]: raw });
+        expectDefaultMarks(r);
+        expectProblemFor(`U2 kept: ${key} "${raw}" is not above 0, its line is today's`, r, { key, what: whatNotNumber(key, raw), fix: fixCc('agent-swarm@x'), harness: 'cc' });
+        assert.doesNotMatch(r.problems[0].line, ROUNDS_TO_ZERO);
+      }
       const file = dshFile({ [key]: Number(raw) });
       const d = await dsh(file);
       expectDefaultMarks(d);
@@ -2261,7 +2038,7 @@ const withoutMain = (source) => {
 };
 const PLUGIN_NO_MAIN = once(() => {
   assert.ok(existsSync(MODULE), `${MODULE} is not there: scripts/settings.mjs is not written (the settings design)`);
-  const r = rootDir(86400);
+  const r = mk('root');
   const dir = join(r, 'skills', 'agent-swarm', 'scripts');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'settings.mjs'), withoutMain(readFileSync(MODULE, 'utf8')));

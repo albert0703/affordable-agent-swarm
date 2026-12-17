@@ -1,11 +1,11 @@
 // settings.mjs - the one reader of a user's settings: the model and the effort of each of the seven agent types and the
-// three marks of the timer (spec R18, M25; the settings design sections (1) to (3)). The hook scripts, the doctor, the
-// dispatch guard and the DSH timer import it; a user or a session runs it as a command.
+// marks of the timer, two for Claude Code and three for DSH (spec R18, M25; the settings design sections (1) to (3)). The
+// hook scripts, the doctor, the dispatch guard and the DSH timer import it; a user or a session runs it as a command.
 //
 //   import { KEYS, DEFAULTS, readSettings } from './settings.mjs';
-//   readSettings({ harness, env = process.env, settingsFile, root })
+//   readSettings({ harness, env = process.env, settingsFile })
 //     -> { types: { <type>: { model, provider, effort, modelSet, effortSet } },
-//          marks: { thinkMs, closeMs, overdueMs }, marksSet: { thinkMs, closeMs, overdueMs },
+//          marks: { thinkMs, closeMs }, marksSet: { thinkMs, closeMs }, both with overdueMs for DSH,
 //          problems: [{ key, line }], pluginId }
 //   node settings.mjs --print cc|dsh      prints the values in force, one line each, then one `problem:` line per problem;
 //                                         exit code 1 when there is a problem, else 0
@@ -17,24 +17,20 @@
 //     enabledPlugins holds true (none enabled: the one such key under pluginConfigs); its pluginConfigs.<id>.options are the
 //     values. Two enabled installs give one problem and no values. A settingsFile that is there and cannot be read, is not
 //     JSON (also one saved as UTF-16) or is no JSON object gives one problem and no values; one that is not there gives none.
-//   - root (the plugin's root): when overdue_minutes is set, its bound is read from the timer-start row of <root>/hooks/hooks.json;
-//     with no such row, no file, or a file that is not JSON there is no bound. With no root and no settingsFile, root is env's
-//     CLAUDE_PLUGIN_ROOT (a hook's call); a root passed stands before it; with neither there is no bound.
+//   - overdue_minutes is no key: the timer of Claude Code has no overdue mark. The six overdue texts seen in real work named an agent
+//     that had finished or was at normal work. With it gone, an agent that works on past its close text is reported to no one.
 // harness 'dsh': the values are the keys of a JSON file, AGENT_SWARM_SETTINGS or else ~/.agent-swarm/settings.json
 //   (settingsFile, when given, in place of both); no file gives the defaults. `provider` is the part before the `/` of a
 //   `<provider>/<model>` value and `model` the part after it.
 //
 // A problem `line` is `<what>. Fix: <fix>`; a caller puts its own prefix before it (the settings design section (3)). A key
-// with a problem keeps its default and a problem on a mark gives the three default marks. Importing this file prints no
+// with a problem keeps its default and a problem on a mark gives the default marks. Importing this file prints no
 // line and runs no command: a node that has import.meta.main (v22.18.0 and v24.2.0 added it: nodejs.org/api/esm.html) tells it by
 // that; a node without it compares argv[1] with its own path.
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = dirname(dirname(dirname(HERE))); // the plugin's root: scripts/ -> agent-swarm/ -> skills/ -> root
 
 const TYPES = ['designer', 'lead', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
 const MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
@@ -43,13 +39,12 @@ const DSH_EFFORTS = [...EFFORTS, 'none']; // the words `<type>_effort` takes in 
 const MARKS = [['check_minutes', 'thinkMs'], ['close_minutes', 'closeMs'], ['overdue_minutes', 'overdueMs']];
 const MIN = 60_000;
 const DSH_MAX_MS = 2_147_483_647; // the longest timer DSH holds (cordis/subagent-timer.mjs, MAX_TIMEOUT_MS)
-const KEEPER_MARGIN_S = 300; // the timer-start row's timeout less this is the longest the keeper waits
 const OPTION_PREFIX = 'CLAUDE_PLUGIN_OPTION_';
 const PLUGIN_NAME = 'agent-swarm';
 
 const base = (type) => type.replace('-', '_'); // the key part of a type: test-writer -> test_writer
 
-/** The 17 keys: the seven models, the seven efforts (types in the order of TYPES), then the three marks. */
+/** The 17 keys of DSH: the seven models, the seven efforts (types in the order of TYPES), then the three marks. Claude Code has no overdue_minutes: keysOf. */
 export const KEYS = Object.freeze([
   ...TYPES.map((t) => `${base(t)}_model`),
   ...TYPES.map((t) => `${base(t)}_effort`),
@@ -77,7 +72,9 @@ export const DEFAULTS = Object.freeze({
   overdue_minutes: 70,
 });
 
-const DEFAULTS_TEXT = `check ${DEFAULTS.check_minutes}, close ${DEFAULTS.close_minutes}, overdue ${DEFAULTS.overdue_minutes} minutes`;
+const marksOf = (harness) => (harness === 'dsh' ? MARKS : MARKS.filter(([key]) => key !== 'overdue_minutes'));
+const keysOf = (harness) => (harness === 'dsh' ? KEYS : KEYS.filter((key) => key !== 'overdue_minutes'));
+const defaultsText = (harness) => `${marksOf(harness).map(([key]) => `${key.replace('_minutes', '')} ${DEFAULTS[key]}`).join(', ')} minutes`;
 const DSH_FILE_TEXT = '%USERPROFILE%\\.agent-swarm\\settings.json';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -149,25 +146,6 @@ function findInstall(json) {
   return configured.length === 1 ? { id: configured[0] } : {};
 }
 
-/** The keeper's bound for overdue: { file, boundMs } from the timer-start row of <root>/hooks/hooks.json; boundMs is undefined with no such row. */
-function keeperBound(root) {
-  const file = join(root, 'hooks', 'hooks.json');
-  const read = readJsonFile(file);
-  if (!('json' in read)) return { file };
-  let timeout;
-  const walk = (value) => {
-    if (timeout !== undefined) return;
-    if (Array.isArray(value)) value.forEach(walk);
-    else if (isObject(value)) {
-      const last = typeof value.command === 'string' ? value.command.trim().split(/\s+/).pop().replace(/^["']|["']$/g, '') : '';
-      if (last === 'timer-start' && typeof value.timeout === 'number') timeout = value.timeout;
-      else Object.values(value).forEach(walk);
-    }
-  };
-  walk(read.json);
-  return { file, boundMs: timeout === undefined ? undefined : Math.max(0, timeout - KEEPER_MARGIN_S) * 1000 };
-}
-
 // ---- the checks of a value --------------------------------------------------------------------------------------------
 
 /** A model value: { model, provider } when it is good, else { what } (the settings design (2) checks, (3) rows). */
@@ -214,9 +192,9 @@ function toMinutes(value) {
 
 /**
  * The values in force from the given values (key -> value, KEYS only), and the problems found: { types, marks, marksSet, found },
- * a found item is { key, what, fix? }. The bound for overdue comes from `root` (Claude Code) or is DSH's.
+ * a found item is { key, what, fix? }.
  */
-function evaluate(given, harness, root) {
+function evaluate(given, harness) {
   const found = [];
   const types = {};
   for (const type of TYPES) {
@@ -240,10 +218,12 @@ function evaluate(given, harness, root) {
     else Object.assign(types[type], { effort: r.effort, effortSet: true });
   }
 
+  const MINE = marksOf(harness);
+  const usesDefaults = `so the timer uses ${defaultsText(harness)}`;
   const minutes = {};
   const set = {};
   let defaultsAct = false;
-  for (const [key, mark] of MARKS) {
+  for (const [key, mark] of MINE) {
     minutes[mark] = DEFAULTS[key];
     set[mark] = false;
     if (isUnset(given[key])) continue;
@@ -251,37 +231,27 @@ function evaluate(given, harness, root) {
     if (parsed.minutes === undefined) {
       defaultsAct = true;
       const cause = parsed.zeroMs ? 'rounds to 0 milliseconds' : 'is not a number of minutes above 0';
-      found.push({ key, what: `${key} = ${shown(given[key])} ${cause}, so the timer uses ${DEFAULTS_TEXT}` });
+      found.push({ key, what: `${key} = ${shown(given[key])} ${cause}, ${usesDefaults}` });
     } else {
       minutes[mark] = parsed.minutes;
       set[mark] = true;
     }
   }
   const ms = (mark) => Math.round(minutes[mark] * MIN);
-  if (!defaultsAct && !(ms('thinkMs') < ms('closeMs') && ms('closeMs') < ms('overdueMs'))) {
+  if (!defaultsAct && MINE.some(([, mark], i) => i > 0 && ms(MINE[i - 1][1]) >= ms(mark))) {
+    defaultsAct = true;
+    const shownMarks = MINE.map(([key, mark]) => `${key} ${minutes[mark]}`);
+    found.push({ key: 'check_minutes', what: `${shownMarks.slice(0, -1).join(', ')} and ${shownMarks.at(-1)} do not increase, ${usesDefaults}` });
+  }
+  if (set.overdueMs && ms('overdueMs') > DSH_MAX_MS) { // a set and valid overdue_minutes, against the longest wait the DSH timer can hold
     defaultsAct = true;
     found.push({
-      key: 'check_minutes',
-      what: `check_minutes ${minutes.thinkMs}, close_minutes ${minutes.closeMs} and overdue_minutes ${minutes.overdueMs} do not increase, so the timer uses ${DEFAULTS_TEXT}`,
+      key: 'overdue_minutes',
+      what: `overdue_minutes = ${minutes.overdueMs} is past ${Math.floor(DSH_MAX_MS / MIN)}, the most the DSH timer holds (${DSH_MAX_MS} ms), ${usesDefaults}`,
     });
   }
-  if (set.overdueMs) { // a set and valid overdue_minutes, against the longest wait the timer can hold
-    let bound; // { ms, limit }
-    if (harness === 'dsh') bound = { ms: DSH_MAX_MS, limit: `the most the DSH timer holds (${DSH_MAX_MS} ms)` };
-    else if (root !== undefined) {
-      const keeper = keeperBound(root);
-      if (keeper.boundMs !== undefined) bound = { ms: keeper.boundMs, limit: `the most the timer-start row of ${keeper.file} holds (its timeout less ${KEEPER_MARGIN_S / 60} minutes)` };
-    }
-    if (bound && ms('overdueMs') > bound.ms) {
-      defaultsAct = true;
-      found.push({
-        key: 'overdue_minutes',
-        what: `overdue_minutes = ${minutes.overdueMs} is past ${Math.floor(bound.ms / MIN)}, ${bound.limit}, so the timer uses ${DEFAULTS_TEXT}`,
-      });
-    }
-  }
-  if (defaultsAct) for (const [key, mark] of MARKS) { minutes[mark] = DEFAULTS[key]; set[mark] = false; }
-  const marks = { thinkMs: ms('thinkMs'), closeMs: ms('closeMs'), overdueMs: ms('overdueMs') };
+  if (defaultsAct) for (const [key, mark] of MINE) { minutes[mark] = DEFAULTS[key]; set[mark] = false; }
+  const marks = Object.fromEntries(MINE.map(([, mark]) => [mark, ms(mark)]));
   return { types, marks, marksSet: set, found };
 }
 
@@ -289,12 +259,12 @@ function evaluate(given, harness, root) {
 
 const unknownKey = (key) => ({ key, what: `${key} is no key of ${PLUGIN_NAME}`, fix: 'remove it, or use a key of TUNING.md' });
 
-/** The given values (known keys) and the unknown keys of an object of options. */
-function sortKeys(options) {
+/** The given values (keys of the harness) and the unknown keys of an object of options. */
+function sortKeys(options, harness) {
   const given = {};
   const unknown = [];
   for (const [key, value] of Object.entries(options)) {
-    if (KEYS.includes(key)) given[key] = value;
+    if (keysOf(harness).includes(key)) given[key] = value;
     else unknown.push(unknownKey(key));
   }
   return { given, unknown: unknown.sort((a, b) => (a.key < b.key ? -1 : 1)) };
@@ -307,7 +277,7 @@ function sortKeys(options) {
  * 'bad' (the settings file is there and is not JSON, or no JSON object); dsh 'missing' (no file). Every other case leaves it
  * undefined, and the print's first line is then the plain one.
  */
-function load({ harness, env = process.env, settingsFile, root } = {}) {
+function load({ harness, env = process.env, settingsFile } = {}) {
   if (harness !== 'cc' && harness !== 'dsh') throw new TypeError(`settings.mjs: harness is 'cc' or 'dsh', not ${shown(harness)}`);
   let given = {};
   let extra = [];
@@ -316,8 +286,6 @@ function load({ harness, env = process.env, settingsFile, root } = {}) {
   let state;
   let installs = 0;
   const early = []; // problems of the file or the install, which come before the problems of a value
-  // A hook's call passes no root and no settingsFile: its plugin root is env's CLAUDE_PLUGIN_ROOT. A root passed stands before it.
-  const planRoot = root ?? (harness === 'cc' && settingsFile === undefined && env.CLAUDE_PLUGIN_ROOT ? env.CLAUDE_PLUGIN_ROOT : undefined);
 
   if (harness === 'dsh') {
     path = settingsFile || dshFilePath(env);
@@ -326,7 +294,7 @@ function load({ harness, env = process.env, settingsFile, root } = {}) {
     if ('missing' in read) state = 'missing';
     else if ('error' in read) early.push(fileProblem(path, read.error, ', so the defaults act', where, read.utf16));
     else if (!isObject(read.json)) early.push(fileProblem(path, 'is not a JSON object', ', so the defaults act', where));
-    else ({ given, unknown: extra } = sortKeys(read.json));
+    else ({ given, unknown: extra } = sortKeys(read.json, harness));
   } else if (settingsFile !== undefined) {
     path = settingsFile;
     const read = readJsonFile(path);
@@ -352,20 +320,20 @@ function load({ harness, env = process.env, settingsFile, root } = {}) {
       state = 'values';
       pluginId = install.id;
       const options = isObject(read.json.pluginConfigs) && isObject(read.json.pluginConfigs[install.id]) ? read.json.pluginConfigs[install.id].options : undefined;
-      if (isObject(options)) ({ given, unknown: extra } = sortKeys(options));
+      if (isObject(options)) ({ given, unknown: extra } = sortKeys(options, harness));
     }
   } else {
     state = 'hook';
     for (const [name, value] of Object.entries(env)) {
       if (!name.startsWith(OPTION_PREFIX) || name.length === OPTION_PREFIX.length) continue;
       const key = name.slice(OPTION_PREFIX.length).toLowerCase();
-      if (KEYS.includes(key)) given[key] = value;
+      if (keysOf(harness).includes(key)) given[key] = value;
       else extra.push(unknownKey(key));
     }
     extra.sort((a, b) => (a.key < b.key ? -1 : 1));
   }
 
-  const { types, marks, marksSet, found } = evaluate(given, harness, planRoot);
+  const { types, marks, marksSet, found } = evaluate(given, harness);
   const items = [...early, ...found, ...extra];
   if (state === 'hook' && items.length) {
     const read = readJsonFile(ccFilePath(env)); // a hook reads the file for the id of the fix line, and for no value
@@ -389,7 +357,7 @@ const USAGE = 'usage: node settings.mjs --print cc|dsh';
 function printLines(harness) {
   const env = process.env;
   const { settings, path, state, installs } = harness === 'cc'
-    ? load({ harness, env, settingsFile: ccFilePath(env), root: ROOT })
+    ? load({ harness, env, settingsFile: ccFilePath(env) })
     : load({ harness, env });
   const lines = [];
   if (harness === 'cc') {
@@ -410,7 +378,7 @@ function printLines(harness) {
   const m = settings.marks;
   const s = settings.marksSet;
   const kind = (mark) => (s[mark] ? 'set' : 'default');
-  lines.push(`marks: check ${m.thinkMs / MIN} (${kind('thinkMs')}), close ${m.closeMs / MIN} (${kind('closeMs')}), overdue ${m.overdueMs / MIN} (${kind('overdueMs')}) minutes`);
+  lines.push(`marks: ${marksOf(harness).map(([key, mark]) => `${key.replace('_minutes', '')} ${m[mark] / MIN} (${kind(mark)})`).join(', ')} minutes`);
   for (const p of settings.problems) lines.push(`problem: ${p.line}`);
   return { lines, failed: settings.problems.length > 0 };
 }

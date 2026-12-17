@@ -74,7 +74,7 @@ claude plugin install agent-swarm@affordable-agent-swarm
 
 It needs Claude Code and Node.js on the PATH. Tried on Windows with Claude Code 2.1.325 and Node 24; macOS and Linux are not tried yet.
 
-Claude Code then offers 17 options: a model and an effort per agent type, and the timer's minutes. An empty option keeps the skill's default. `TUNING.md`, which the option texts name, is not in the repository yet.
+Claude Code then offers 16 options: a model and an effort per agent type, and the timer's minutes. An empty option keeps the skill's default. `TUNING.md`, which the option texts name, is not in the repository yet.
 
 To check an install, run the doctor of the installed copy, which lies in `~/.claude/plugins/cache/affordable-agent-swarm/agent-swarm/0.0.1/`:
 

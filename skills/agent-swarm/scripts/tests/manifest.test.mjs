@@ -2,13 +2,13 @@
 // spec R18, M25). The manifest is where Claude Code's user sets the model and the effort of an agent type and the timer's marks.
 //
 // What row UC's cell "What its tests hold" asks, one test group each:
-//   - the keys of `userConfig` equal `KEYS` of `../settings.mjs` (the reader's 17 keys), in order;
+//   - the keys of `userConfig` equal `KEYS` of `../settings.mjs` (the reader's keys) without `overdue_minutes`, which the DSH timer alone has, in order;
 //   - per option, `type` is the table of section (1)'s `type` (`string`), `title` and `description` are the table's words;
 //   - per option, no `options`, `default`, `required` or `min`.
 // Nothing else of the manifest is held: its name, version and description are no clause of the row.
 //
 // The table of (1) stands below as `TABLE`, written out word for word from the settings design (a title or a description of this
-// file is the table's words and no wording of the test's own; the table gives words for all 17 keys, so no field is held only as "not
+// file is the table's words and no wording of the test's own; the table gives words for all 16 keys, so no field is held only as "not
 // empty"). A test never builds an expected text from the manifest it checks. `KEYS` is the one thing taken from code: the reader's
 // list (`settings.mjs`, merged), which the table's first column must equal (test T1).
 //
@@ -20,7 +20,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KEYS } from '../settings.mjs';
+import { KEYS as ALL_KEYS } from '../settings.mjs';
+
+const KEYS = ALL_KEYS.filter((key) => key !== 'overdue_minutes'); // the keys of Claude Code: the overdue mark is the DSH timer's alone
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // <root>/skills/agent-swarm/scripts/tests
 const MANIFEST = process.env.PLUGIN_JSON
@@ -61,8 +63,6 @@ const TABLE = [
     description: "Minutes from an agent's start to the timer's check message, a number above 0. Empty: the skill's default; TUNING.md gives the command that prints it." },
   { key: "close_minutes", type: "string", title: "Timer: close, minutes",
     description: "Minutes from an agent's start to the timer's close, a number above check_minutes. Empty: the skill's default; TUNING.md gives the command that prints it." },
-  { key: "overdue_minutes", type: "string", title: "Timer: overdue, minutes",
-    description: "Minutes from an agent's start to the message that tells its caller it is past its close, a number above close_minutes. Empty: the skill's default; TUNING.md gives the command that prints it." },
 ];
 
 /** The four fields row UC says an option has none of. */
@@ -88,8 +88,8 @@ function option(key) {
 
 // ---- the table written in this file, and the manifest's keys ---------------------------------------------------------------------
 
-test('T1: the 17 rows of the table written in this file have the keys of KEYS, in order', () => {
-  assert.equal(TABLE.length, 17);
+test('T1: the 16 rows of the table written in this file have the keys of KEYS, in order', () => {
+  assert.equal(TABLE.length, 16);
   assert.deepStrictEqual(TABLE.map((row) => row.key), [...KEYS]);
 });
 

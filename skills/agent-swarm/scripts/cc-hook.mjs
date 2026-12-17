@@ -18,12 +18,11 @@
 // `moments`, `reload`: a SessionStart payload gets the text of hook-texts.mjs as additionalContext; another event, no byte.
 //   For main, `moments` ends with the line of the timer's minutes (MARKS_TEXT filled from the user's settings), which is left
 //   out when settings.mjs cannot be loaded or read.
-// `timer`, `timer-start`, `timer-stop`: the payload as Claude Code gave it goes to the functions of cc-timer.mjs, with the
-//   marks of the user's settings.
+// `timer`, `timer-start`, `timer-stop`: the payload as Claude Code gave it goes to the functions of cc-timer.mjs, for `timer` with
+//   the marks of the user's settings.
 // A bad argument: one line on stderr (it lists the arguments), exit code 1, no byte on stdout. A payload that is not a JSON
 // object, or an error inside the route: the same for a hook script, `agent-type` and `map`; for `timer`, `timer-start`,
 // `timer-stop`, `moments` and `reload` the line is the same and the exit code is 0 (the hooks design shared part 4).
-// `timer-start` ends with the exit code and the stderr text that cc-timer.mjs's keepOverdue gives (code 2: the overdue text).
 // settings.mjs, hook-texts.mjs and cc-timer.mjs are imported by the argument that uses them, at its call; a hook script's
 // route imports none of them.
 // The layout and the rows: the plugin's interface design; the reasons: spec M2, M7, M13; spec M5, M25.
@@ -191,7 +190,7 @@ async function callerOf(payload) {
   return id !== '' && id !== 'main' ? id : null;
 }
 
-// The line of the timer's minutes: MARKS_TEXT filled with the check and close marks of the user's settings (no root, no settings
+// The line of the timer's minutes: MARKS_TEXT filled with the check and close marks of the user's settings (no settings
 // file: env alone). '' when settings.mjs cannot be loaded or read; the text it ends then stands without it.
 async function marksLine(texts) {
   try {
@@ -226,25 +225,21 @@ async function sessionAnswer(arg, payload) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } });
 }
 
-// the hooks design M5: the timer's three arguments. The payload goes to cc-timer.mjs as Claude Code gave it. `timer` and
-// `timer-start` take the marks of the user's settings (read from env alone: no root, no settings file); `stopRecord` takes none.
+// the hooks design M5: the timer's three arguments. The payload goes to cc-timer.mjs as Claude Code gave it. `timer` takes the
+// marks of the user's settings (read from env alone: no settings file); the other two take none.
 async function timerRoute(arg, payload) {
   const timer = await importHere('cc-timer.mjs');
   if (arg === 'timer-stop') {
     const answer = timer.stopRecord(payload, process.env);
     return answer === null || answer === undefined ? '' : JSON.stringify(answer);
   }
-  const { marks } = (await importHere('settings.mjs')).readSettings({ harness: 'cc' });
-  const now = Date.now();
-  if (arg === 'timer') {
-    const answer = timer.timerAnswer(payload, process.env, now, marks);
-    return answer === null || answer === undefined ? '' : JSON.stringify(answer);
+  if (arg === 'timer-start') {
+    timer.startRecord(payload, process.env, Date.now());
+    return '';
   }
-  timer.startRecord(payload, process.env, now);
-  const kept = await timer.keepOverdue(payload, process.env, marks);
-  if (isObject(kept) && typeof kept.stderr === 'string' && kept.stderr !== '') process.stderr.write(kept.stderr);
-  process.exitCode = isObject(kept) && Number.isInteger(kept.code) ? kept.code : 0;
-  return '';
+  const { marks } = (await importHere('settings.mjs')).readSettings({ harness: 'cc' });
+  const answer = timer.timerAnswer(payload, process.env, Date.now(), marks);
+  return answer === null || answer === undefined ? '' : JSON.stringify(answer);
 }
 
 async function main() {

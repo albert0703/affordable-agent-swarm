@@ -634,10 +634,10 @@ test('an argument the doctor does not know gives a line on stderr, exit code 1 a
 const ID_X = 'agent-swarm@x';
 const FIX_X = 'claude plugin configure agent-swarm@x --values-stdin, or /plugin configure agent-swarm; see TUNING.md';
 const fixFor = (id) => `claude plugin configure ${id} --values-stdin, or /plugin configure agent-swarm; see TUNING.md`;
-const DEFAULTS_TEXT = 'check 30, close 60, overdue 70 minutes'; // `<defaults>`, :226
+const DEFAULTS_TEXT = 'check 30, close 60 minutes'; // `<defaults>`, :226
 const MODEL_KEYS = TYPES.map((t) => `${t.replace('-', '_')}_model`);
 const EFFORT_KEYS = TYPES.map((t) => `${t.replace('-', '_')}_effort`);
-const MARK_KEYS = ['check_minutes', 'close_minutes', 'overdue_minutes'];
+const MARK_KEYS = ['check_minutes', 'close_minutes'];
 const fault = (what, fix = FIX_X) => `fault Settings: ${what}. Fix: ${fix}`;
 
 /** The world that tests which change nothing of the install share (each test brings its own CLAUDE_CONFIG_DIR). */
@@ -693,25 +693,25 @@ test('Settings: no value set and no settings.json in CLAUDE_CONFIG_DIR gives the
   expectSettings(runSettings(w, null), { ok: true });
 });
 
-test('Settings: an install enabled with no options, and one whose 17 keys are all "" (what configure saves for an empty value), give "ok Settings": an empty string is an unset key (:135)', () => {
+test('Settings: an install enabled with no options, and one whose 16 keys are all "" (what configure saves for an empty value), give "ok Settings": an empty string is an unset key (:135)', () => {
   const w = shared();
   expectSettings(runSettings(w, plugins({ on: [ID_X] })), { ok: true });
   expectSettings(runSettings(w, withX({})), { ok: true });
   const empty = Object.fromEntries([...MODEL_KEYS, ...EFFORT_KEYS, ...MARK_KEYS].map((k) => [k, '']));
-  assert.equal(Object.keys(empty).length, 17);
+  assert.equal(Object.keys(empty).length, 16);
   expectSettings(runSettings(w, withX(empty)), { ok: true });
 });
 
-test('Settings: good values give "ok Settings": the four models and the five efforts, trimmed and in any case, marks that increase by 1 minute (29, 30 as a number, 31) and a fraction', () => {
+test('Settings: good values give "ok Settings": the four models and the five efforts, trimmed and in any case, marks that increase by 1 minute (29, 30 as a number) and a fraction', () => {
   const w = shared();
   const good = {
     designer_model: ' Sonnet ', lead_model: 'opus', investigator_model: 'haiku', implementer_model: 'fable', test_writer_model: 'OPUS',
     reviewer_model: 'sonnet', helper_model: 'Haiku',
     designer_effort: 'low', lead_effort: 'medium', investigator_effort: 'high', implementer_effort: 'xhigh', test_writer_effort: 'max',
     reviewer_effort: ' High ', helper_effort: 'XHIGH',
-    check_minutes: '29', close_minutes: 30, overdue_minutes: '31',
+    check_minutes: '29', close_minutes: 30,
   };
-  assert.equal(Object.keys(good).length, 17);
+  assert.equal(Object.keys(good).length, 16);
   expectSettings(runSettings(w, withX(good)), { ok: true });
   expectSettings(runSettings(w, withX({ check_minutes: '0.5' })), { ok: true });
 });
@@ -756,20 +756,20 @@ test('Settings: lead_effort = "none" (an effort of DSH only, a fault in Claude C
 // -- row "A mark that is not a number, or <= 0" (:238) ----------------------------------------------------------------------------
 
 for (const bad of ['ten', '-5', '0']) {
-  test(`Settings: close_minutes = "${bad}" gives the one fault line "close_minutes = \\"${bad}\\" is not a number of minutes above 0, so the timer uses check 30, close 60, overdue 70 minutes"`, () => {
+  test(`Settings: close_minutes = "${bad}" gives the one fault line "close_minutes = \\"${bad}\\" is not a number of minutes above 0, so the timer uses check 30, close 60 minutes"`, () => {
     const w = shared();
     const r = runSettings(w, withX({ close_minutes: bad }));
     expectSettings(r, { faults: [fault(`close_minutes = "${bad}" is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT}`)] });
   });
 }
 
-test('Settings: a bad mark names its own key: check_minutes = "ten" and overdue_minutes = "-5", each alone, give a line about that key, and the other two marks, set, add no line (the three take their defaults)', () => {
+test('Settings: a bad mark names its own key: check_minutes = "ten" and close_minutes = "-5", each alone, give a line about that key, and the other mark, set, adds no line (the two take their defaults)', () => {
   const w = shared();
-  expectSettings(runSettings(w, withX({ check_minutes: 'ten', close_minutes: '45', overdue_minutes: '90' })), {
+  expectSettings(runSettings(w, withX({ check_minutes: 'ten', close_minutes: '45' })), {
     faults: [fault(`check_minutes = "ten" is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT}`)],
   });
-  expectSettings(runSettings(w, withX({ check_minutes: '5', close_minutes: '10', overdue_minutes: '-5' })), {
-    faults: [fault(`overdue_minutes = "-5" is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT}`)],
+  expectSettings(runSettings(w, withX({ check_minutes: '5', close_minutes: '-5' })), {
+    faults: [fault(`close_minutes = "-5" is not a number of minutes above 0, so the timer uses ${DEFAULTS_TEXT}`)],
   });
 });
 
@@ -783,81 +783,40 @@ test('Settings: a number in the file that is not above 0 (close_minutes -5 and 0
 
 // -- row "Marks that do not increase" (:239) --------------------------------------------------------------------------------------
 
-test('Settings: check_minutes "40" and close_minutes "30" give the fault line "check_minutes 40, close_minutes 30 and overdue_minutes 70 do not increase, so the timer uses check 30, close 60, overdue 70 minutes"', () => {
+test('Settings: check_minutes "40" and close_minutes "30" give the fault line "check_minutes 40 and close_minutes 30 do not increase, so the timer uses check 30, close 60 minutes"', () => {
   const w = shared();
   const r = runSettings(w, withX({ check_minutes: '40', close_minutes: '30' }));
-  expectSettings(r, { faults: [fault(`check_minutes 40, close_minutes 30 and overdue_minutes 70 do not increase, so the timer uses ${DEFAULTS_TEXT}`)] });
+  expectSettings(r, { faults: [fault(`check_minutes 40 and close_minutes 30 do not increase, so the timer uses ${DEFAULTS_TEXT}`)] });
 });
 
-test('Settings: the three marks are written as they act, set or default: overdue_minutes "50" alone gives "check_minutes 30, close_minutes 60 and overdue_minutes 50 do not increase, ..."; check_minutes "65" alone gives "check_minutes 65, close_minutes 60 and overdue_minutes 70 ..."', () => {
+test('Settings: the two marks are written as they act, set or default: close_minutes "20" alone gives "check_minutes 30 and close_minutes 20 do not increase, ..."; check_minutes "65" alone gives "check_minutes 65 and close_minutes 60 ..."', () => {
   const w = shared();
-  expectSettings(runSettings(w, withX({ overdue_minutes: '50' })), {
-    faults: [fault(`check_minutes 30, close_minutes 60 and overdue_minutes 50 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
+  expectSettings(runSettings(w, withX({ close_minutes: '20' })), {
+    faults: [fault(`check_minutes 30 and close_minutes 20 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
   });
   expectSettings(runSettings(w, withX({ check_minutes: '65' })), {
-    faults: [fault(`check_minutes 65, close_minutes 60 and overdue_minutes 70 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
+    faults: [fault(`check_minutes 65 and close_minutes 60 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
   });
 });
 
-test('Settings: equal marks do not increase (the row UA ruling, :163): check_minutes "60" with close_minutes at its default 60 gives "check_minutes 60, close_minutes 60 and overdue_minutes 70 do not increase, ..."', () => {
+test('Settings: equal marks do not increase (the row UA ruling, :163): check_minutes "60" with close_minutes at its default 60 gives "check_minutes 60 and close_minutes 60 do not increase, ..."', () => {
   const w = shared();
   expectSettings(runSettings(w, withX({ check_minutes: '60' })), {
-    faults: [fault(`check_minutes 60, close_minutes 60 and overdue_minutes 70 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
+    faults: [fault(`check_minutes 60 and close_minutes 60 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
   });
 });
 
-test('Settings: a mark in the line is written as String(n) (:226): check_minutes "40.50" and close_minutes "30.0" give "check_minutes 40.5, close_minutes 30 and overdue_minutes 70 do not increase, ..."', () => {
+test('Settings: a mark in the line is written as String(n) (:226): check_minutes "40.50" and close_minutes "30.0" give "check_minutes 40.5 and close_minutes 30 do not increase, ..."', () => {
   const w = shared();
   expectSettings(runSettings(w, withX({ check_minutes: '40.50', close_minutes: '30.0' })), {
-    faults: [fault(`check_minutes 40.5, close_minutes 30 and overdue_minutes 70 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
+    faults: [fault(`check_minutes 40.5 and close_minutes 30 do not increase, so the timer uses ${DEFAULTS_TEXT}`)],
   });
 });
 
-// -- row "overdue_minutes past the keeper's bound" (:240) -------------------------------------------------------------------------
-
-/** Makes the `timer-start` row of the copy's hooks.json have this `timeout` (seconds); adds the row when the copy has none. */
-function setTimerStart(w, timeoutSeconds) {
-  editHooks(w, (j) => {
-    const hits = Object.values(j.hooks).flat().flatMap((row) => row.hooks).filter((h) => / timer-start\s*$/.test(h.command));
-    for (const h of hits) h.timeout = timeoutSeconds;
-    if (hits.length > 0) return;
-    const rows = (j.hooks.SubagentStart ??= []);
-    if (rows.length === 0) rows.push({ hooks: [] });
-    rows[0].hooks.push({ type: 'command', command: front('timer-start'), timeout: timeoutSeconds, async: true, asyncRewake: true });
-  });
-}
-/**
- * The expected line of a bound problem, built from the run's own line only in its path: the path of the copy's hooks/hooks.json is
- * checked as a path (the form of a Windows path is not the point), and the line is then asked word for word with it.
- */
-function boundFault(w, r, n, bound) {
-  const line = settingsLines(r.stdout).mine.find((l) => l.includes('overdue_minutes'));
-  assert.ok(line, `a Settings line about overdue_minutes\n${show(r)}`);
-  const m = /the most the timer-start row of (.+?) holds \(its timeout less 5 minutes\)/.exec(line);
-  assert.ok(m, `the line names the timer-start row of a hooks.json: ${line}`);
-  assert.equal(norm(m[1]), norm(join(w.root, 'hooks', 'hooks.json')), `the path is the hooks.json of the install the doctor lies in: ${line}`);
-  return fault(`overdue_minutes = ${n} is past ${bound}, the most the timer-start row of ${m[1]} holds (its timeout less 5 minutes), so the timer uses ${DEFAULTS_TEXT}`);
-}
-
-test('Settings: overdue_minutes 2000 with a timer-start timeout of 86400 s gives "overdue_minutes = 2000 is past 1435, the most the timer-start row of <root>\\hooks\\hooks.json holds (its timeout less 5 minutes), so the timer uses check 30, close 60, overdue 70 minutes", also as the string "2000" and with check and close set (the three take their defaults)', () => {
-  const w = makeWorld();
-  setTimerStart(w, 86400);
-  const asNumber = runSettings(w, withX({ overdue_minutes: 2000 }));
-  expectSettings(asNumber, { faults: [boundFault(w, asNumber, 2000, 1435)] });
-  const asString = runSettings(w, withX({ check_minutes: '5', close_minutes: '10', overdue_minutes: '2000' }));
-  expectSettings(asString, { faults: [boundFault(w, asString, 2000, 1435)] });
-});
-
-test('Settings: the bound is the timeout of the copy\'s hooks.json less 5 minutes, in minutes: 1435 is good and 1436 is past at 86400 s; 115 is good and 116 is past at 7200 s', () => {
-  const w = makeWorld();
-  setTimerStart(w, 86400);
-  expectSettings(runSettings(w, withX({ overdue_minutes: '1435' })), { ok: true });
-  const past = runSettings(w, withX({ overdue_minutes: '1436' }));
-  expectSettings(past, { faults: [boundFault(w, past, 1436, 1435)] });
-  setTimerStart(w, 7200);
-  expectSettings(runSettings(w, withX({ overdue_minutes: '115' })), { ok: true });
-  const past2 = runSettings(w, withX({ overdue_minutes: '116' }));
-  expectSettings(past2, { faults: [boundFault(w, past2, 116, 115)] });
+test('Settings: overdue_minutes, a key of the DSH timer alone, gives the fault line "overdue_minutes is no key of agent-swarm. Fix: remove it, or use a key of TUNING.md"; close_minutes 90 alone is good', () => {
+  const w = shared();
+  expectSettings(runSettings(w, withX({ overdue_minutes: '100' })), { faults: [fault('overdue_minutes is no key of agent-swarm', 'remove it, or use a key of TUNING.md')] });
+  expectSettings(runSettings(w, withX({ close_minutes: '90' })), { ok: true });
 });
 
 // -- row "An unknown key" (:241) ---------------------------------------------------------------------------------------------------

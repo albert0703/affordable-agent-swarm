@@ -67,10 +67,8 @@ export const DSH = Object.freeze({
 
 // ---- Claude Code --------------------------------------------------------------------------------------------------------
 
-// The three sentences that other texts of this object hold. `CLOSE_BELOW_SENTENCE` is DSH's sentence word for word, written out here.
+// A sentence that two texts of this object hold: DSH's sentence word for word, written out here.
 const CC_CLOSE_BELOW_SENTENCE = ' Agents of yours still run: <below>. An item one of them still works on is not an item left: put its piece under "the agents of yours that still run", and leave it out of "the items left" and of the shares. Start no agent for what they send you after this message.';
-const CC_CALL_SENTENCE = ' Stop it with TaskStop for <child>.';
-const CC_SEND_SENTENCE = ' and start an agent for each piece.';
 
 export const CLAUDE_CODE = Object.freeze({
   THINK_TEXT: `Agent timer: this run has gone <think> minutes and is closed at <close> minutes. Your task stays as it was given. Send your caller (SendMessage to <parent>) one message that begins with one of these three, then go on working without waiting for an answer:\nTIMER CHECK: finishing - what is left ends before the close.\nTIMER CHECK: splitting - you start agents of your own for what is left, and it then ends before the close.\nTIMER CHECK: propose split - what is done, what is left, and the shares to cut it into; your caller sends the shares you do not keep.`,
@@ -79,14 +77,6 @@ export const CLAUDE_CODE = Object.freeze({
   CLOSE_TEXT: `Agent timer: this run has gone <close> minutes and closes now. Start no new item. Leave the file you are in so that it can be read. Then send your caller (SendMessage to <parent>) the message whose first line begins RETURN timeout: the items done, with their files; the items left; the shares the rest is cut into; the agents of yours that still run, with their pieces.${CC_CLOSE_BELOW_SENTENCE} Then end your turn. What is left comes back as smaller pieces.`,
   // For an agent whose `.parent` is `main`: the RETURN is the final text of the turn.
   CLOSE_TEXT_MAIN: `Agent timer: this run has gone <close> minutes and closes now. Start no new item. Leave the file you are in so that it can be read. Then end your turn with the final text whose first line begins RETURN timeout: the items done, with their files; the items left; the shares the rest is cut into; the agents of yours that still run, with their pieces.${CC_CLOSE_BELOW_SENTENCE} What is left comes back as smaller pieces.`,
-  CALL_SENTENCE: CC_CALL_SENTENCE,
-  BELOW_SENTENCE: ' Agents below it still run: <below>. Stop each of them with TaskStop first, then <child>.',
-  SEND_SENTENCE: CC_SEND_SENTENCE,
-  CLOSED_SEND_SENTENCE: ' and send them to your caller (SendMessage to <parent>) in a message that begins RETURN, then end your turn. The timer closed your own run: start no agent for them.',
-  // The form of CLOSED_SEND_SENTENCE for a caller whose own `.parent` is `main`.
-  CLOSED_TEXT_SENTENCE: ' and end your turn with them in your final text, which begins RETURN. The timer closed your own run: start no agent for them.',
-  OVERDUE_TEXT: `Agent timer: your agent <child> has run <overdue> minutes and its run has not ended.${CC_CALL_SENTENCE} Then cut what <child> had left into two or more pieces, from its note file and the end of its transcript,${CC_SEND_SENTENCE}`,
-  RELAY_TEXT: 'Agent timer, for your agent <caller>: send <caller> the text below with SendMessage, as it stands, then go on with what you were doing.',
   CALLER_LINE: "Your caller's agent id: <caller>.",
   STOP_SEND_TEXT: "Agent timer: your final text reaches main, not your caller <parent>. Your work is done: send <parent> your RETURN with SendMessage, then end your turn. You wait for <parent>'s answer to a message you sent: end your turn again.",
   STOPPED_TEXT: 'Agent timer: <child>, which you stopped, is an agent of <parent>. Tell <parent> with SendMessage.',

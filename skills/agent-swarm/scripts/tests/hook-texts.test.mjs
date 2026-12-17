@@ -8,7 +8,7 @@
 //    lines, not typed; `CC_MOMENTS` is the 10 lines of the block at :292-301 joined by `\n`.
 //  - `CLAUDE_CODE.MARKS_TEXT`, the 15th key (row HG; «After the six pieces», part "The timer's minutes in the start texts", :734), is the
 //    span between the backticks of that line, copied by a script (the test writer's extract script), not typed (SHA-256 of
-//    the hooks design starts BF19225A). The 14 keys of «Shared part 1» are as they were.
+//    the hooks design starts BF19225A). Seven of the 14 keys of «Shared part 1» are left: the overdue texts are the DSH timer's alone.
 //  - DSH's texts (`DSH`) are lines 53-78 of `git show 49b33be:skills/agent-swarm/cordis/subagent-timer.mjs`, copied as they stand.
 //    A test below runs the same lines out of git and compares, where the repository has that commit.
 //
@@ -34,13 +34,6 @@ const THINK_TEXT = `Agent timer: this run has gone <think> minutes and is closed
 const CLOSE_BELOW_SENTENCE = ` Agents of yours still run: <below>. An item one of them still works on is not an item left: put its piece under "the agents of yours that still run", and leave it out of "the items left" and of the shares. Start no agent for what they send you after this message.`;
 const CLOSE_TEXT = `Agent timer: this run has gone <close> minutes and closes now. Start no new item. Leave the file you are in so that it can be read. Then send your caller (SendMessage to <parent>) the message whose first line begins RETURN timeout: the items done, with their files; the items left; the shares the rest is cut into; the agents of yours that still run, with their pieces.${CLOSE_BELOW_SENTENCE} Then end your turn. What is left comes back as smaller pieces.`;
 const CLOSE_TEXT_MAIN = `Agent timer: this run has gone <close> minutes and closes now. Start no new item. Leave the file you are in so that it can be read. Then end your turn with the final text whose first line begins RETURN timeout: the items done, with their files; the items left; the shares the rest is cut into; the agents of yours that still run, with their pieces.${CLOSE_BELOW_SENTENCE} What is left comes back as smaller pieces.`;
-const CALL_SENTENCE = ` Stop it with TaskStop for <child>.`;
-const BELOW_SENTENCE = ` Agents below it still run: <below>. Stop each of them with TaskStop first, then <child>.`;
-const SEND_SENTENCE = ` and start an agent for each piece.`;
-const CLOSED_SEND_SENTENCE = ` and send them to your caller (SendMessage to <parent>) in a message that begins RETURN, then end your turn. The timer closed your own run: start no agent for them.`;
-const CLOSED_TEXT_SENTENCE = ` and end your turn with them in your final text, which begins RETURN. The timer closed your own run: start no agent for them.`;
-const OVERDUE_TEXT = `Agent timer: your agent <child> has run <overdue> minutes and its run has not ended.${CALL_SENTENCE} Then cut what <child> had left into two or more pieces, from its note file and the end of its transcript,${SEND_SENTENCE}`;
-const RELAY_TEXT = `Agent timer, for your agent <caller>: send <caller> the text below with SendMessage, as it stands, then go on with what you were doing.`;
 const CALLER_LINE = `Your caller's agent id: <caller>.`;
 const STOP_SEND_TEXT = `Agent timer: your final text reaches main, not your caller <parent>. Your work is done: send <parent> your RETURN with SendMessage, then end your turn. You wait for <parent>'s answer to a message you sent: end your turn again.`;
 const STOPPED_TEXT = `Agent timer: <child>, which you stopped, is an agent of <parent>. Tell <parent> with SendMessage.`;
@@ -61,11 +54,9 @@ const CC_MOMENTS = [
 ].join('\n');
 
 const CLAUDE_CODE_WORDS = {
-  THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CLOSE_TEXT_MAIN, CALL_SENTENCE, BELOW_SENTENCE, SEND_SENTENCE, CLOSED_SEND_SENTENCE,
-  CLOSED_TEXT_SENTENCE, OVERDUE_TEXT, RELAY_TEXT, CALLER_LINE, STOP_SEND_TEXT, STOPPED_TEXT, MARKS_TEXT,
+  THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CLOSE_TEXT_MAIN, CALLER_LINE, STOP_SEND_TEXT, STOPPED_TEXT, MARKS_TEXT,
 };
-const CLAUDE_CODE_KEYS = ['THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CLOSE_TEXT_MAIN', 'CALL_SENTENCE', 'BELOW_SENTENCE', 'SEND_SENTENCE',
-  'CLOSED_SEND_SENTENCE', 'CLOSED_TEXT_SENTENCE', 'OVERDUE_TEXT', 'RELAY_TEXT', 'CALLER_LINE', 'STOP_SEND_TEXT', 'STOPPED_TEXT', 'MARKS_TEXT'];
+const CLAUDE_CODE_KEYS = ['THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CLOSE_TEXT_MAIN', 'CALLER_LINE', 'STOP_SEND_TEXT', 'STOPPED_TEXT', 'MARKS_TEXT'];
 const DSH_KEYS = ['START_NOTICE_TEXT', 'THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CALL_SENTENCE', 'BELOW_SENTENCE', 'SEND_SENTENCE',
   'CLOSED_SEND_SENTENCE', 'OVERDUE_TEXT'];
 const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_AGENT', 'CLAUDE_CODE', 'DSH', 'MIN', 'fill', 'fmtMin'];
@@ -101,7 +92,7 @@ Subagent timer: your agent <child> has run <overdue> minutes and its run has not
   return { START_NOTICE_TEXT, THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CALL_SENTENCE, BELOW_SENTENCE, SEND_SENTENCE, CLOSED_SEND_SENTENCE, OVERDUE_TEXT };
 })();
 
-// Every text a Claude Code session reads: the 15 keys, the moments and the two reloads.
+// Every text a Claude Code session reads: the 8 keys, the moments and the two reloads.
 const claudeCodeTexts = (mod) => [
   ...Object.entries(mod.CLAUDE_CODE).map(([key, text]) => [`CLAUDE_CODE.${key}`, text]),
   ['CC_MOMENTS', mod.CC_MOMENTS], ['CC_RELOAD', mod.CC_RELOAD], ['CC_RELOAD_AGENT', mod.CC_RELOAD_AGENT],
@@ -191,10 +182,10 @@ test('H4g a value that holds $& or $1 goes in as it stands (the replacement is a
   assert.equal(fill('<child>', { child: 'a$&b$1c$$d' }), 'a$&b$1c$$d');
 });
 
-test('H4h fill fills the texts of the module: the Claude Code overdue text with its fields, no <field> left (:284, :289)', async () => {
+test('H4h fill fills the texts of the module: the Claude Code stopped text with its fields, no <field> left (:284, :289)', async () => {
   const { fill, CLAUDE_CODE } = await load();
-  const filled = fill(CLAUDE_CODE.OVERDUE_TEXT, { overdue: '70', child: 'agent-child-1' });
-  assert.equal(filled, OVERDUE_TEXT.replace('<overdue>', '70').replaceAll('<child>', 'agent-child-1'));
+  const filled = fill(CLAUDE_CODE.STOPPED_TEXT, { parent: 'agent-lead-1', child: 'agent-child-1' });
+  assert.equal(filled, STOPPED_TEXT.replaceAll('<parent>', 'agent-lead-1').replaceAll('<child>', 'agent-child-1'));
   assert.doesNotMatch(filled, /<(think|close|overdue|parent|child|below|caller)>/);
 });
 
@@ -234,11 +225,11 @@ test('H5d the sentences the DSH timer swaps are in the texts it swaps them in: C
   assert.ok(DSH.OVERDUE_TEXT.includes(DSH.SEND_SENTENCE), 'DSH.OVERDUE_TEXT lacks DSH.SEND_SENTENCE');
 });
 
-// ---- CLAUDE_CODE: the 15 keys and their words -------------------------------------------------------------------------------------
+// ---- CLAUDE_CODE: the 8 keys and their words -------------------------------------------------------------------------------------
 
-test('H6a CLAUDE_CODE has the 14 keys of :272 and MARKS_TEXT (:734, "a 15th key"), and no other (no START_NOTICE_TEXT: :271 "There is no start notice")', async () => {
+test('H6a CLAUDE_CODE has 7 of the 14 keys of :272 and MARKS_TEXT (:734), and no other (no START_NOTICE_TEXT: :271 "There is no start notice"; no text of an overdue mark)', async () => {
   const { CLAUDE_CODE } = await load();
-  assert.equal(CLAUDE_CODE_KEYS.length, 15);
+  assert.equal(CLAUDE_CODE_KEYS.length, 8);
   assert.deepEqual(Object.keys(CLAUDE_CODE).sort(), [...CLAUDE_CODE_KEYS].sort());
   assert.ok(!('START_NOTICE_TEXT' in CLAUDE_CODE), 'CLAUDE_CODE holds a start notice');
 });
@@ -277,12 +268,6 @@ test('H6f CLOSE_TEXT and CLOSE_TEXT_MAIN hold CLOSE_BELOW_SENTENCE, which HB tak
   assert.equal(CLAUDE_CODE.CLOSE_BELOW_SENTENCE, DSH.CLOSE_BELOW_SENTENCE);
 });
 
-test('H6g OVERDUE_TEXT holds CALL_SENTENCE and SEND_SENTENCE, the two HB swaps (:284)', async () => {
-  const { CLAUDE_CODE } = await load();
-  assert.ok(CLAUDE_CODE.OVERDUE_TEXT.includes(CLAUDE_CODE.CALL_SENTENCE), 'OVERDUE_TEXT lacks CALL_SENTENCE');
-  assert.ok(CLAUDE_CODE.OVERDUE_TEXT.includes(CLAUDE_CODE.SEND_SENTENCE), 'OVERDUE_TEXT lacks SEND_SENTENCE');
-});
-
 test('H6i MARKS_TEXT holds <think> once and <close> once, and fill with the two fills both, as the marks of the user: 10 and 20 minutes, a fraction 0.5, and the 1.5 that fmtMin writes for 90_000 ms (:734-735)', async () => {
   const { CLAUDE_CODE, fill, fmtMin } = await load();
   const text = CLAUDE_CODE.MARKS_TEXT;
@@ -306,7 +291,7 @@ test('H6h the Claude Code texts have no <system-reminder> tag (:271); control: t
 
 // ---- a Claude Code text holds no name of DSH --------------------------------------------------------------------------------------
 
-test('H7a dshHits gives [] on each Claude Code text: the 15 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in the DSH texts', async () => {
+test('H7a dshHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in the DSH texts', async () => {
   // control, before the module is loaded: the lookup is no blind one
   const think = dshHits(DSH_TODAY.THINK_TEXT);
   assert.ok(think.some((hit) => hit.names.includes('send_message')), `control: no hit of send_message in ${JSON.stringify(think)}`);
@@ -314,7 +299,7 @@ test('H7a dshHits gives [] on each Claude Code text: the 15 keys (MARKS_TEXT amo
   assert.ok(overdue.some((hit) => hit.names.includes('interrupt_agent')), `control: no hit of interrupt_agent in ${JSON.stringify(overdue)}`);
   const mod = await load();
   const texts = claudeCodeTexts(mod);
-  assert.equal(texts.length, 18);
+  assert.equal(texts.length, 11);
   assert.ok(texts.some(([name]) => name === 'CLAUDE_CODE.MARKS_TEXT'), 'MARKS_TEXT is among the texts looked at');
   const found = texts.map(([name, text]) => ({ name, hits: dshHits(text) })).filter((x) => x.hits.length > 0);
   assert.deepEqual(found, []);

@@ -82,11 +82,6 @@
       "type": "string",
       "title": "Timer: close, minutes",
       "description": "Minutes from an agent's start to the timer's close, a number above check_minutes. Empty: the skill's default; TUNING.md gives the command that prints it."
-    },
-    "overdue_minutes": {
-      "type": "string",
-      "title": "Timer: overdue, minutes",
-      "description": "Minutes from an agent's start to the message that tells its caller it is past its close, a number above close_minutes. Empty: the skill's default; TUNING.md gives the command that prints it."
     }
   }
 }

@@ -150,7 +150,7 @@ Do not: <scope limits; for a reviewer, "do not redesign, report the case"; for a
 | A lead's or a designer's direction, method and done for the human (1.2) | Put them to him in your next reply; send his words and their seq back by `SendMessage` |
 | A `<task-notification>` whose `<status>` is not `completed`, or one that brings no RETURN to your last message | A failure: 11.2 |
 | With no `TIMER CHECK:`: what is left of its work, cut into shares; or the dispatch of an agent it may not start | Shares: divide, 11.1. A dispatch: a piece of your plan, sent at your next call (section 7). A dispatch of a type you do not call (main calls the 7 types), or that your `Do not:` line forbids: send it on to your caller. When its RETURN is accepted, send its result to the agent that waits on it, by `SendMessage` |
-| A `<task-notification>` of an agent you did not call; a timer text that tells you to send a text to an agent, or to tell an agent | The notice: leave it. The text: do as it says, then go on |
+| A `<task-notification>` of an agent you did not call; a timer text that tells you to tell an agent | The notice: leave it. The text: do as it says, then go on |
 
 11.1. **Divide.** The shares the agent names become pieces of your plan, with its file in their `Context:`. The agent keeps the shares that end before its close: tell it which. An agent that asks for more slots and says its work then ends before its close gets them while the limit has them.
 
