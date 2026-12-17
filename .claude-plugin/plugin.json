@@ -1,6 +1,6 @@
 {
   "name": "agent-swarm",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Use at the start of a task (a change, a question, a search, an audit, a review) unless you can name the few tool calls that finish it, when work you kept takes more calls than you named, and before a dispatch.",
   "userConfig": {
     "designer_model": {

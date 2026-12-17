@@ -76,7 +76,7 @@ It needs Claude Code and Node.js on the PATH. Tried on Windows with Claude Code 
 
 Claude Code then offers 16 options: a model and an effort per agent type, and the timer's minutes. An empty option keeps the skill's default. `TUNING.md`, which the option texts name, is not in the repository yet.
 
-To check an install, run the doctor of the installed copy, which lies in `~/.claude/plugins/cache/affordable-agent-swarm/agent-swarm/0.0.1/`:
+To check an install, run the doctor of the installed copy, which lies in `~/.claude/plugins/cache/affordable-agent-swarm/agent-swarm/0.0.2/`:
 
 ```
 node skills/agent-swarm/scripts/doctor.mjs
