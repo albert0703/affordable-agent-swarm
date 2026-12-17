@@ -7,7 +7,7 @@
 //   --agent ID         read <the session file's folder>\<its name>\subagents\agent-<ID>.jsonl in place of the session's file
 //   --top              taken, changes no output (a call written for dump-session.cjs runs here)
 //   --human            his typed messages (kind human; those typed while work was running too; no slash command of Claude Code itself,
-//                      no text of the harness) and his answers to a question box (kind answer) alone, each whole
+//                      no text of the harness, no message another session sent) and his answers to a question box (kind answer) alone, each whole
 //   --last N           the last N of what the other flags select
 //   --from N --to N    the lines from seq N to seq N (either may stand alone)
 //   --full             every text whole; without it a text over 300 characters is cut to its first 300 and ends
@@ -131,6 +131,8 @@ function humanKind(rec) {
   if (isObject(rec.origin) && (rec.origin.kind === 'task-notification' || rec.origin.kind === 'peer')) return null;
   if (rec.turnOrigin === 'task_notification' || rec.turnOrigin === 'peer') return null;
   if (hasToolResult(rec)) return null;
+  // A user line whose rowSource is `recorded` is a message another session sent to this one; one he typed has no rowSource.
+  if (rec.rowSource === 'recorded') return null;
   if (textOf(rec).startsWith('[Request interrupted')) return null;
   // Rule 3: the rest is printed, a message typed in the terminal among it, unless nothing of his is left in it.
   return humanText(rec) === null ? null : 'human';

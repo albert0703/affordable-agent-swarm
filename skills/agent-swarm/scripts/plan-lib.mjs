@@ -14,7 +14,9 @@
 //     that has `plan\`), makes the plan of a session the human talks to when it has no plan, and prints what the model
 //     should know about the plan and the spec files beside it (the lines not filled in per file, how many items the check
 //     of a write finds per file, steps held for review; line 1 names the later plan when a file PLAN-LATER.md stands
-//     beside the plan); for a session the human talks to whose plan file was removed
+//     beside the plan; for the main session of Claude Code, after those lines, a reminder when he has typed 5 messages
+//     since the plan or a spec last changed, counted by dump-transcript.cjs --human over the payload's transcript);
+//     for a session the human talks to whose plan file was removed
 //     after it was made in this folder, a line that says so, and no new plan.
 //   Hook B, at a `subagent` call: makes the plan of a session the human talks to when it has no plan; refuses the call
 //     while the Steps table of the plan has no filled row (R1), and while a step that sends out two or more sessions has no
@@ -608,13 +610,54 @@ function checkLine(specs, planText) {
 /** A file named LATER_NAME, in that letter case, stands in the plan folder `dir`: line 1 of hook A then names the later plan. */
 const laterStands = (dir) => readdirSync(dir).includes(LATER_NAME) && isFileAt(join(dir, LATER_NAME));
 
+const DUMP_FILE = join(HERE, 'dump-transcript.cjs');
+/** The reminder comes when the count of his messages since the last change of the plan or a spec is this many, and again for each this many more. */
+const REMIND_EVERY = 5;
+/** The reminder names the seqs of the newest this many of the counted messages. */
+const REMIND_SEQS = 10;
+const remindText = (n, seqs) => `agent-swarm: ${n} messages of the human since your plan or a spec last changed (seq ${seqs}). Hold them against the plan: what he decided, corrected or asked for goes into the plan or the spec with its seq.`;
+
+/** The seq and the time (epoch milliseconds) of each message `dump-transcript.cjs --human` prints for `transcript`; throws when the reader does not exit 0. */
+function humanHeads(transcript) {
+  const r = spawnSync(process.execPath, [DUMP_FILE, '--transcript', transcript, '--human'], {
+    encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (r.status !== 0 || typeof r.stdout !== 'string') throw new Error(`dump-transcript.cjs failed (${r.error?.message ?? `status ${r.status}`})`);
+  return [...r.stdout.matchAll(/^\[seq (\d+)\] (\S+) (?:human|answer)$/gm)].map((m) => ({ seq: Number(m[1]), ms: Date.parse(m[2]) }));
+}
+
+/**
+ * The reminder line of hook A, or null. It counts the messages the reader prints (his typed messages and his answers to a question
+ * box) whose time is later than the newest change time of PLAN.md and the spec files `specs`, both as epoch milliseconds. It comes
+ * when the count is REMIND_EVERY or more and REMIND_EVERY or more above the count of the session's last `reminder` record, which is
+ * taken as 0 when its `change` is not the newest change time now (the plan or a spec changed since); it then appends a `reminder`
+ * record with the count and that change time. A payload with no `transcript_path`, and any error (the reader fails, the transcript
+ * or a plan file is not there), give null.
+ */
+function reminderLine(input, ctx, specs) {
+  const transcript = typeof input.transcript_path === 'string' ? input.transcript_path : '';
+  if (transcript === '') return null;
+  try {
+    const change = Math.max(...[ctx.planFile, ...specs.map((s) => join(ctx.planDir, s.name))].map((f) => statSync(f).mtimeMs));
+    const seqs = humanHeads(transcript).filter((h) => h.ms > change).map((h) => h.seq);
+    const last = readRecords(ctx.sessionId).filter((r) => r.event === 'reminder').at(-1);
+    const kept = last?.change === change ? last.count : 0;
+    if (seqs.length < REMIND_EVERY || seqs.length - kept < REMIND_EVERY) return null;
+    appendRecord(ctx.sessionId, { event: 'reminder', time: now().toISOString(), count: seqs.length, change });
+    return remindText(seqs.length, seqs.slice(-REMIND_SEQS).join(', '));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The stdout of hook A for a UserPromptSubmit payload, or null (no byte). A session the human talks to with no plan file
  * gets it made (makePlan), unless the last of its made and cleaned records is a `made` with this folder (a record of another
  * event is passed over; a `made` in another folder whose file is gone is not such a record: `home` is then this folder):
  * then it prints the line `This session has no plan file`. With the plan file there it prints the lines about the plan,
  * line 1 with `(made now)` when this run made it. A subagent session gets no plan made. The line of a step held for review says
- * "an `Agent` call is refused" for a Claude Code payload (isClaudeCode) and "a subagent call is refused" for another.
+ * "an `Agent` call is refused" for a Claude Code payload (isClaudeCode) and "a subagent call is refused" for another. For the
+ * main session of a Claude Code payload whose plan is filled in, the last line is the reminder (reminderLine) when it comes.
  */
 export function planFileAnswer(input) {
   const ctx = actContext(input);
@@ -644,6 +687,11 @@ export function planFileAnswer(input) {
     const call = isClaudeCode(input) ? 'an `Agent` call' : 'a subagent call';
     for (const h of heldSteps(ctx, lines).slice(0, 3)) {
       out.push(`Step ${h.n} has ${h.k} pieces for other sessions and no review: ${call} is refused until ${h.review} has text. Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first; after his OK, send one reviewer, which writes its findings there. He asked to pass the review: write his words and their seq into ${h.review}.`);
+    }
+    // The reminder: main of Claude Code, a plan that is filled in (line 1, the title, is not the template's).
+    if (ctx.human && isClaudeCode(input) && !unfilledNumbers(lines, unfilled).includes(1)) {
+      const reminder = reminderLine(input, ctx, specs);
+      if (reminder !== null) out.push(reminder);
     }
   } else if (ctx.human) {
     const last = lastMadeOrCleaned(readRecords(ctx.sessionId));
