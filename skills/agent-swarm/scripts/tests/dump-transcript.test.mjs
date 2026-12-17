@@ -127,11 +127,11 @@ function assertPrinted(printed, seqOf, tag, kind, text) {
 
 // ---- the table: one test per row ---------------------------------------------------------------------------------------------
 
-test('row 1 (his typed message, desktop): a string, a list with an image, and a list that starts with a system-reminder are printed as human, the blocks joined by a line end and the image as [image]', () => {
+test('row 1 (his typed message, desktop): a string, a list with an image, and a list that starts with a system-reminder are printed as human, the blocks joined by a line end, the image as [image] and the leading system-reminder cut (M11)', () => {
   const p = humanRows();
   assertPrinted(p, rowSeq, 'r1a', 'human', 'R1a: list the open items of the plan');
   assertPrinted(p, rowSeq, 'r1b', 'human', 'R1b: first block of his message\n[image]\nR1b: block after the image');
-  assertPrinted(p, rowSeq, 'r1c', 'human', '<system-reminder>\nR1c: a note that Claude Code put in front\n</system-reminder>\nR1c: his words after the note');
+  assertPrinted(p, rowSeq, 'r1c', 'human', 'R1c: his words after the note');
   assert.ok(![...p.values()].some((b) => b.text.includes('IMAGEDATA')), 'the image data is printed');
 });
 
@@ -227,6 +227,201 @@ test('rule 3: a typed line with other marks than the first two rows (another ori
 
 test('form: the reader looks at lines of type user: an assistant line and a system line are not printed by --human', () => {
   assertNotPrinted(humanRules(), ruleSeq, ['sassist', 'ssystem'], 'sctl');
+});
+
+// ---- a message typed while work was running (M4), slash commands (M5), other text of the harness (M11) -------------------------
+// These tests write their transcripts into the scratch folder: line k of the array given to `transcript` has seq k + 1, and every word in
+// them is made up, in the form Claude Code writes (attachment lines of type queued_command; command lines with <command-name>,
+// <command-message>, <command-args>).
+
+let made = 0;
+function transcript(lines) {
+  const file = join(SCRATCH, `made-${++made}.jsonl`);
+  writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+  return file;
+}
+const stamp = (n) => `2026-04-05T10:00:${String(n).padStart(2, '0')}.000Z`;
+const userLine = (n, content) => ({ type: 'user', timestamp: stamp(n), message: { role: 'user', content } });
+const assistantLine = (n) => ({ type: 'assistant', timestamp: stamp(n), message: { role: 'assistant', content: [{ type: 'text', text: `A${n} reply` }] } });
+const queuedLine = (n, prompt, origin = { kind: 'human' }) => ({ type: 'attachment', timestamp: stamp(n), attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin } });
+const textBlock = (text) => ({ type: 'text', text });
+const IMAGE = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } };
+const CLAUDE_COMMAND = (name, args) => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`;
+const SKILL_COMMAND = (name, args) => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`;
+const REMINDER = (text) => `<system-reminder>\n${text}\n</system-reminder>`;
+/** The `--human` list of a transcript made of `lines`, as a Map seq -> { time, kind, text }. */
+const listOf = (lines, ...flags) => blocks(ok(run(['--transcript', transcript(lines), '--human', ...flags])).stdout);
+const seqsOf = (p) => [...p.keys()];
+
+test('M4: a message typed while work was running (attachment line, queued_command, origin human) is listed as human with its prompt as the text, a list of blocks as for a typed message, and keeps its seq', () => {
+  const p = listOf([
+    userLine(1, 'T1 first message'),
+    queuedLine(2, 'T2 typed while work ran'),
+    assistantLine(3),
+    queuedLine(4, [textBlock('T4 first block'), textBlock('T4 second block')]),
+    queuedLine(5, [IMAGE, textBlock('T5 words after the image')]),
+    userLine(6, 'T6 last message'),
+  ]);
+  assert.deepEqual(seqsOf(p), [1, 2, 4, 5, 6]);
+  assert.deepEqual([...p.values()].map((b) => b.kind), ['human', 'human', 'human', 'human', 'human']);
+  assert.equal(p.get(2).text, 'T2 typed while work ran');
+  assert.equal(p.get(2).time, stamp(2));
+  assert.equal(p.get(4).text, 'T4 first block\nT4 second block');
+  assert.equal(p.get(5).text, '[image]\nT5 words after the image');
+  assert.equal(p.get(6).text, 'T6 last message');
+});
+
+test('M4: a message typed while work was running with an image and no text stays listed, as [image]', () => {
+  const p = listOf([userLine(1, 'T1 first message'), queuedLine(2, [IMAGE]), userLine(3, [IMAGE])]);
+  assert.deepEqual(seqsOf(p), [1, 2, 3]);
+  assert.equal(p.get(2).text, '[image]');
+  assert.equal(p.get(3).text, '[image]');
+});
+
+test('M4: --from <seq> --to <seq> --full prints the words of such a message, with and without --human; a prompt over 300 characters is whole under --full', () => {
+  const long = `T2 ${'long words '.repeat(40)}end`;
+  const file = transcript([userLine(1, 'T1 first message'), queuedLine(2, 'T2 typed while work ran'), queuedLine(3, long)]);
+  for (const flags of [[], ['--human']]) {
+    const one = blocks(ok(run(['--transcript', file, ...flags, '--from', '2', '--to', '2', '--full'])).stdout);
+    assert.deepEqual(seqsOf(one), [2], flags.join(' '));
+    assert.equal(one.get(2).text, 'T2 typed while work ran', flags.join(' '));
+    assert.equal(one.get(2).time, stamp(2));
+    assert.equal(blocks(ok(run(['--transcript', file, ...flags, '--from', '3', '--to', '3', '--full'])).stdout).get(3).text, long, flags.join(' '));
+  }
+  assert.ok(long.length > 300);
+});
+
+test('M4: in the one-line form such a line shows its prompt', () => {
+  const o = oneLines(ok(run(['--transcript', transcript([userLine(1, 'T1 first message'), queuedLine(2, 'T2 typed while work ran')])])).stdout);
+  assert.equal(o.get(2).text, 'T2 typed while work ran');
+});
+
+test('M4 (stays): in the one-line form an attachment line of another origin or type keeps an empty text', () => {
+  const file = transcript([
+    queuedLine(1, '<task-notification>T1 notice</task-notification>', { kind: 'task-notification' }),
+    { type: 'attachment', timestamp: stamp(2), attachment: { type: 'hook_success', content: 'T2 hook text' } },
+  ]);
+  const o = oneLines(ok(run(['--transcript', file])).stdout);
+  assert.equal(o.get(1).text, '');
+  assert.equal(o.get(2).text, '');
+});
+
+test('M4 (stays): an attachment line of another origin (task-notification, peer, unclassified, coordinator, none) or of another type, and a line of another type that carries one, are not listed as his', () => {
+  const p = listOf([
+    userLine(1, 'N1 control'),
+    queuedLine(2, '<task-notification>N2 an agent ended</task-notification>', { kind: 'task-notification', producer: 'session-task' }),
+    queuedLine(3, '<agent-message from="a0a0">N3 a peer wrote</agent-message>', { kind: 'peer', from: 'a0a0' }),
+    queuedLine(4, 'N4 words of another origin', { kind: 'unclassified' }),
+    queuedLine(5, 'N5 words of a coordinator', { kind: 'coordinator' }),
+    { type: 'attachment', timestamp: stamp(6), attachment: { type: 'queued_command', prompt: 'N6 words with no origin', commandMode: 'prompt' } },
+    { type: 'attachment', timestamp: stamp(7), attachment: { type: 'hook_additional_context', prompt: 'N7 words of another type', origin: { kind: 'human' } } },
+    { type: 'system', timestamp: stamp(8), attachment: { type: 'queued_command', prompt: 'N8 words on a line of another type', origin: { kind: 'human' } } },
+    { type: 'attachment', timestamp: stamp(9) },
+    { type: 'attachment', timestamp: stamp(10), attachment: 'N10 an attachment that is no object' },
+    { type: 'attachment', timestamp: stamp(11), attachment: { type: 'queued_command', prompt: 'N11 words with an origin that is no object', origin: null } },
+  ]);
+  assert.deepEqual(seqsOf(p), [1]);
+});
+
+test('M4: --last counts such a message with the others (the last two of the list are the last two typed)', () => {
+  const lines = [userLine(1, 'L1 typed'), queuedLine(2, 'L2 typed while work ran'), assistantLine(3), queuedLine(4, 'L4 typed while work ran'), assistantLine(5)];
+  assert.deepEqual(seqsOf(listOf(lines, '--last', '2')), [2, 4]);
+});
+
+test('M5: a command of Claude Code itself (<command-name> first) leaves no line, its arguments included: /clear, /effort xhigh, /compact with words after it', () => {
+  const out = ok(run(['--transcript', transcript([
+    userLine(1, 'C1 before the commands'),
+    userLine(2, CLAUDE_COMMAND('clear', '')),
+    userLine(3, CLAUDE_COMMAND('effort', 'xhigh')),
+    userLine(4, CLAUDE_COMMAND('compact', 'C4 words of the compact command')),
+    userLine(5, 'C5 after the commands'),
+  ]), '--human'])).stdout;
+  assert.deepEqual(seqs(out), [1, 5]);
+  assert.ok(!out.includes('xhigh') && !out.includes('C4 words') && !out.includes('command-name'), out);
+});
+
+test("M5: a skill's or a plugin's command (<command-message> first) leaves the text of its <command-args> alone, as it stands, a line end and angle brackets in it included", () => {
+  const p = listOf([
+    userLine(1, 'S1 control'),
+    userLine(2, SKILL_COMMAND('demo-tools:check-plan', 'alpha beta')),
+    userLine(3, SKILL_COMMAND('demo-tools:check-plan', 'check <item> twice')),
+    userLine(4, SKILL_COMMAND('demo-tools:check-plan', 'line one\nline two')),
+  ]);
+  assert.deepEqual(seqsOf(p), [1, 2, 3, 4]);
+  assert.equal(p.get(2).kind, 'human');
+  assert.equal(p.get(2).text, 'alpha beta');
+  assert.equal(p.get(3).text, 'check <item> twice');
+  assert.equal(p.get(4).text, 'line one\nline two');
+});
+
+test("M5: a skill's command with empty <command-args>, blanks in it, or no <command-args> leaves no line", () => {
+  const p = listOf([
+    userLine(1, 'E1 control'),
+    userLine(2, SKILL_COMMAND('demo-tools:check-plan', '')),
+    userLine(3, SKILL_COMMAND('demo-tools:check-plan', '  \n ')),
+    userLine(4, '<command-message>demo-tools:check-plan</command-message>\n<command-name>/demo-tools:check-plan</command-name>'),
+  ]);
+  assert.deepEqual(seqsOf(p), [1]);
+});
+
+test('M11: leading <system-reminder> blocks are cut from a human line, one or several, in a string and in the first blocks of a list; his words stay', () => {
+  const p = listOf([
+    userLine(1, `${REMINDER('R1 note')}\nR1 his words`),
+    userLine(2, `${REMINDER('R2 first note')}\n${REMINDER('R2 second note')}\nR2 his words\nR2 second line`),
+    userLine(3, [textBlock(REMINDER('R3 note')), textBlock(REMINDER('R3 second note')), textBlock('R3 his words')]),
+    userLine(4, [textBlock(REMINDER('R4 note')), IMAGE, textBlock('R4 his words')]),
+  ]);
+  assert.deepEqual(seqsOf(p), [1, 2, 3, 4]);
+  assert.equal(p.get(1).text, 'R1 his words');
+  assert.equal(p.get(2).text, 'R2 his words\nR2 second line');
+  assert.equal(p.get(3).text, 'R3 his words');
+  assert.equal(p.get(4).text, '[image]\nR4 his words');
+});
+
+test('M11: a <system-reminder> that is not leading stays in the text: in the middle of a line, after a first block of words, and after a leading one with his words between', () => {
+  const mid = `R5 words before ${REMINDER('R5 inner')} and words after`;
+  const p = listOf([userLine(1, mid), userLine(2, [textBlock('R6 first words'), textBlock(REMINDER('R6 inner'))]), userLine(3, `${REMINDER('R7 leading')}\nR7 his words\n${REMINDER('R7 later')}`)]);
+  assert.equal(p.get(1).text, mid);
+  assert.equal(p.get(2).text, `R6 first words\n${REMINDER('R6 inner')}`);
+  assert.equal(p.get(3).text, `R7 his words\n${REMINDER('R7 later')}`);
+});
+
+test('M11: a human line with a <system-reminder> and no words is not listed; with an image it is, as [image]', () => {
+  const p = listOf([
+    userLine(1, 'Q1 control'),
+    userLine(2, REMINDER('Q2 note')),
+    userLine(3, [textBlock(REMINDER('Q3 note'))]),
+    userLine(4, [textBlock(REMINDER('Q4 note')), IMAGE]),
+  ]);
+  assert.deepEqual(seqsOf(p), [1, 4]);
+  assert.equal(p.get(4).text, '[image]');
+});
+
+test('M11: a line that begins <local-command-stdout> or <local-command-caveat> is not listed, with or without isMeta; the same tag in the middle of his message stays', () => {
+  const inner = 'P5 words before <local-command-stdout>P5 output</local-command-stdout> and after';
+  const p = listOf([
+    userLine(1, 'P1 control'),
+    userLine(2, '<local-command-stdout>P2 output of a command</local-command-stdout>'),
+    userLine(3, '<local-command-caveat>P3 caveat of the harness</local-command-caveat>'),
+    { ...userLine(4, '<local-command-caveat>P4 caveat of the harness</local-command-caveat>'), isMeta: true },
+    userLine(5, inner),
+  ]);
+  assert.deepEqual(seqsOf(p), [1, 5]);
+  assert.equal(p.get(5).text, inner);
+});
+
+test('M11: a human line with no text left (an empty string, blanks, an empty text block) is not listed, a message typed while work was running too; an image keeps a line', () => {
+  const p = listOf([
+    userLine(1, 'Z1 control'),
+    userLine(2, ''),
+    userLine(3, ' \n  '),
+    userLine(4, [textBlock('')]),
+    queuedLine(5, ''),
+    queuedLine(6, '  '),
+    userLine(7, [textBlock(''), IMAGE]),
+  ]);
+  assert.deepEqual(seqsOf(p), [1, 7]);
+  assert.equal(p.get(7).text.trim(), '[image]');
 });
 
 // ---- the list of tests of "The command", one per item ------------------------------------------------------------------------

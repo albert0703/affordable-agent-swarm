@@ -6,7 +6,8 @@
 //                      <CLAUDE_CONFIG_DIR, else ~\.claude>\projects\<folder>\<id>.jsonl; a start of 8 characters or more may stand for the id
 //   --agent ID         read <the session file's folder>\<its name>\subagents\agent-<ID>.jsonl in place of the session's file
 //   --top              taken, changes no output (a call written for dump-session.cjs runs here)
-//   --human            his typed messages (kind human) and his answers to a question box (kind answer) alone, each whole
+//   --human            his typed messages (kind human; those typed while work was running too; no slash command of Claude Code itself,
+//                      no text of the harness) and his answers to a question box (kind answer) alone, each whole
 //   --last N           the last N of what the other flags select
 //   --from N --to N    the lines from seq N to seq N (either may stand alone)
 //   --full             every text whole; without it a text over 300 characters is cut to its first 300 and ends
@@ -93,8 +94,11 @@ function blockText(b) {
   if (b.type === 'tool_use') return typeof b.name === 'string' ? `[tool_use ${b.name}]` : '[tool_use]';
   return `[${typeof b.type === 'string' ? b.type : 'block'}]`;
 }
+// A message he typed while work was running is stored as an attachment line; its words are attachment.prompt, a string or a list of blocks.
+const isTypedWhileRunning = (rec) => rec.type === 'attachment' && isObject(rec.attachment) && rec.attachment.type === 'queued_command'
+  && isObject(rec.attachment.origin) && rec.attachment.origin.kind === 'human';
 function textOf(rec) {
-  const content = isObject(rec.message) ? rec.message.content : undefined;
+  const content = isTypedWhileRunning(rec) ? rec.attachment.prompt : isObject(rec.message) ? rec.message.content : undefined;
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content.map(blockText).filter((t) => t !== null).join('\n');
@@ -102,8 +106,23 @@ function textOf(rec) {
 
 const hasToolResult = (rec) => isObject(rec.message) && Array.isArray(rec.message.content) && rec.message.content.some((b) => isObject(b) && b.type === 'tool_result');
 
+const LEADING_REMINDER = /^<system-reminder>[\s\S]*?<\/system-reminder>\s*/;
+const COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
+const NOT_HIS = ['<command-name>', '<local-command-stdout>', '<local-command-caveat>'];
+// The words of a human line that --human prints, or null when none of his are left: leading <system-reminder> blocks are cut; a line that
+// begins <command-name> (a command of Claude Code itself), <local-command-stdout> or <local-command-caveat> has none; of a line that begins
+// <command-message> (a skill's or a plugin's command) only the text of its <command-args> is his; a text of blanks alone is none.
+function humanText(rec) {
+  let text = textOf(rec);
+  while (LEADING_REMINDER.test(text)) text = text.replace(LEADING_REMINDER, '');
+  if (NOT_HIS.some((tag) => text.startsWith(tag))) return null;
+  if (text.startsWith('<command-message>')) text = COMMAND_ARGS.exec(text)?.[1] ?? '';
+  return text.trim() === '' ? null : text;
+}
+
 // What --human calls a line: 'answer', 'human', or null for a line it does not print (the reader design, "The lines").
 function humanKind(rec) {
+  if (isTypedWhileRunning(rec)) return humanText(rec) === null ? null : 'human';
   if (rec.type !== 'user') return null;
   // Rule 1: a line with toolUseResult is printed when toolUseResult.answers is an object.
   if (rec.toolUseResult !== undefined) return isObject(rec.toolUseResult) && isObject(rec.toolUseResult.answers) ? 'answer' : null;
@@ -113,8 +132,8 @@ function humanKind(rec) {
   if (rec.turnOrigin === 'task_notification' || rec.turnOrigin === 'peer') return null;
   if (hasToolResult(rec)) return null;
   if (textOf(rec).startsWith('[Request interrupted')) return null;
-  // Rule 3: the rest is printed, a message typed in the terminal among it.
-  return 'human';
+  // Rule 3: the rest is printed, a message typed in the terminal among it, unless nothing of his is left in it.
+  return humanText(rec) === null ? null : 'human';
 }
 
 function answerText(answers) {
@@ -144,7 +163,7 @@ function main() {
   const out = [];
   for (const { seq, rec } of rows) {
     const kind = opt.human ? humanKind(rec) : typeof rec.type === 'string' ? rec.type : '-';
-    const body = opt.human && kind === 'answer' ? answerText(rec.toolUseResult.answers) : textOf(rec);
+    const body = !opt.human ? textOf(rec) : kind === 'answer' ? answerText(rec.toolUseResult.answers) : humanText(rec);
     const text = cut(body, opt.human || opt.full);
     const head = `[seq ${seq}] ${timeOf(rec)} ${kind}`;
     out.push(threePart ? `${head}\n${text}\n` : `${head} | ${text.replace(/\r?\n/g, ' ⏎ ')}`);
