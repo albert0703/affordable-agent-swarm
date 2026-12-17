@@ -35,9 +35,14 @@
 //
 // A payload with `harness: 'claude-code'` is checked by these rules alone, in this order, and the first refusal is the one
 // given: its prompt has a `Piece:` line (R4, worded for an `Agent` call); `tool_input.subagent_type` is one of the seven
-// `agent-swarm:agent-swarm-<type>`; the call runs in the background (a main session's call, a payload with no `agent_id`,
-// is refused when `run_in_background` is false; a called agent's, a payload with `agent_id`, when it is not true). R2, R3
-// and R5 do not apply: no provider, model or effort is checked, no settings file is read, and settings.mjs is not loaded.
+// `agent-swarm:agent-swarm-<type>`; the call is not set to the foreground: `String(run_in_background) === 'false'` (the
+// value `false` or the text "false", as a value can arrive as text) is refused, for a main session's call and a called
+// agent's alike; a missing value, `true` and any other value pass. Why: in the terminal Claude Code starts agents in the
+// background by default (2.1.198), and an Agent tool that does not list `run_in_background` cannot send it, so a call that
+// had to carry `true` could not start. Where it stops: in `claude -p`, the SDK, the desktop app and VS Code an agent's own
+// Agent call without the value runs in the foreground since 2.1.302: the caller waits for it, and the timer takes main for
+// the caller. Accepted: the work is done, where the refusal stopped it. R2, R3 and R5 do not apply: no provider, model or
+// effort is checked, no settings file is read, and settings.mjs is not loaded.
 // Output: Claude Code's JSON decision on stdout, exit 0 (https://code.claude.com/docs/en/hooks, "JSON output");
 // exit 2 does not block through Windows PowerShell 5.1.
 import { readFileSync } from 'node:fs';
@@ -95,13 +100,12 @@ if (input.harness === 'claude-code') {
   const call = input.tool_input ?? {};
   if (!PIECE_LINE.test(prompt)) deny(noPiece('Agent', CC_TEMPLATE));
   if (typeof call.subagent_type !== 'string' || !CC_TYPE.test(call.subagent_type)) {
-    deny(`the Agent call names subagent_type "${String(call.subagent_type ?? '')}". With the plugin agent-swarm on, an Agent call names one of `
-      + 'the seven agents agent-swarm:agent-swarm-<type> (designer, lead, investigator, implementer, test-writer, reviewer, helper) '
-      + 'and is written in the skill\'s form:\n'
+    deny(`the Agent call names subagent_type "${String(call.subagent_type ?? '')}". With the plugin agent-swarm on, a call with no type, `
+      + 'or of type general-purpose, claude or fork, is written as one of the seven agents agent-swarm:agent-swarm-<type> '
+      + '(designer, lead, investigator, implementer, test-writer, reviewer, helper) and in the skill\'s form:\n'
       + CC_TEMPLATE);
   }
-  const calledAgent = typeof input.agent_id === 'string' && input.agent_id !== '';
-  if (calledAgent ? call.run_in_background !== true : call.run_in_background === false) deny(CC_BACKGROUND);
+  if (String(call.run_in_background) === 'false') deny(CC_BACKGROUND);
   process.exit(0);
 }
 
