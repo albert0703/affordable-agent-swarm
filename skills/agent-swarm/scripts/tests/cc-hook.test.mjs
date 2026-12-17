@@ -694,9 +694,10 @@ test('M2 map prints no line for an event other than SessionStart, with exit code
 // The words of the two spec files, copied by a script (the test writer's extract script), not typed; the comment names the line of each.
 const SPEC = Object.freeze({
   CALLER_LINE: "Your caller's agent id: <caller>.", // the hooks design
-  CC_RELOAD: "agent-swarm: this compaction kept at most the first 5,000 tokens of a skill you had loaded, or dropped it. If you loaded the skill agent-swarm before it, load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.", // the hooks design
+  CC_RELOAD: "agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan> and, beside it, <specs>. Where the summary above differs from them, they hold.", // the spec of the texts after a compaction, text 1
+  CC_RELOAD_NO_SPEC: "agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan>; no spec stands beside it. Where the summary above differs from them, they hold.", // the same spec, text 1 with no spec file beside the plan
   CC_RELOAD_AGENT: "agent-swarm: this compaction dropped the text of the skill agent-swarm that your agent file loaded at your start. Load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.", // the hooks design
-  CC_MOMENTS: "Who does the work. You will want to do the work yourself, and your context runs out: what you read and run stays in it until a compaction drops it. The skill agent-swarm (the Skill tool, agent-swarm:agent-swarm) decides what goes to an agent and how. Load it at these moments, and before your next call write the plan by its sections 1 to 6:\n\n- At the start of a task (a change, a question, a search, an audit, a review), you cannot list the tool calls that finish it. When you can, list them in the todo list.\n- Work you kept needs a call you did not list, or you compacted during the task.\n- A search or a listing returns items that each need reading, a judgment or an edit.\n- Code is to be written beyond a few edits in files you already have open.\n- An approach must trade off two or more of: API contract, storage, failure handling, concurrency, security.\n- A result your checks cannot prove, where a wrong one is costly or hard to undo.\n\n\"I can do it\" and \"it fits my context\" do not skip a moment.", // the hooks design
+  CC_MOMENTS: "Who does the work. You will want to do the work yourself, and your context runs out: what you read and run stays in it until a compaction drops it. The skill agent-swarm (the Skill tool, agent-swarm:agent-swarm) decides what goes to an agent and how. Load it at these moments, and before your next call write the plan by its sections 1 to 6:\n\n- At the start of a task (a change, a question, a search, an audit, a review), you cannot list the tool calls that finish it. When you can, list them in the todo list.\n- Work you kept needs a call you did not list.\n- A search or a listing returns items that each need reading, a judgment or an edit.\n- Code is to be written beyond a few edits in files you already have open.\n- An approach must trade off two or more of: API contract, storage, failure handling, concurrency, security.\n- A result your checks cannot prove, where a wrong one is costly or hard to undo.\n\n\"I can do it\" and \"it fits my context\" do not skip a moment.", // the hooks design
   MARKS_TEXT: "The timer's check comes at <think> minutes of an agent's run, and its close at <close> minutes. The user changes the two with the settings check_minutes and close_minutes (TUNING.md). The newest line of this kind is the one that holds.", // the hooks design (the span between the backticks, copied by the test writer's extract script)
   MODEL_LINE: "agent-swarm settings: this <type> agent runs on <set model>, the user's setting <key>, not on <named model> as the call named.", // the hooks design
   EFFORT_LINE: "agent-swarm settings: this <type> agent runs at effort <set effort>, the most the user's setting <key> allows, not at <named effort> as the call named.", // the hooks design
@@ -827,6 +828,17 @@ const stopPayload = (extra = {}) => ({
 const sessionStart = (extra = {}) => ({ ...cc('t1-session-start'), source: 'compact', ...extra });
 const agentSessionStart = (type, extra = {}) => sessionStart({ agent_id: AGENT, agent_type: `agent-swarm:agent-swarm-${type}`, ...extra });
 const startOut = (text) => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } });
+/** The SessionStart payload of main (source compact) whose `cwd` holds its plan folder: PLAN.md with a filled title line, and an empty file per name of `specs` beside it. */
+function mainWithPlan(specs = ['SPEC-4.md']) {
+  const payload = sessionStart({ cwd: join(tempRoot('cc-hook-plan-'), 'work') });
+  const dir = join(payload.cwd, 'plan', payload.session_id.slice(0, 8));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'PLAN.md'), '# The work of a fixture\n');
+  for (const name of specs) writeFileSync(join(dir, name), '');
+  return { payload, planFile: join(dir, 'PLAN.md') };
+}
+/** `CC_RELOAD` filled as `reload` fills it: the plan's path and the names of the spec files. */
+const reloadText = (planFile, specs) => SPEC.CC_RELOAD.replace('<plan>', () => planFile).replace('<specs>', () => specs.join(', '));
 /** The PreToolUse payload of an Agent call whose subagent_type names `type` and whose prompt has no `agent-swarm:` line; the session's own effort (low) is not the call's. */
 function typed(type, input = {}, extra = {}) {
   const payload = cc('r1-agent-pre');
@@ -1226,9 +1238,11 @@ const reloadRun = (payload, parent) => timerRun('reload', payload, { config: { r
 const leadLike = ['lead', 'designer'];
 const otherFive = TYPES.filter((type) => !leadLike.includes(type));
 
-test('R1 reload: a SessionStart payload with no agent_id prints CC_RELOAD alone, also when readParent has an agent id to give', () => {
-  assert.deepEqual(jsonOut(reloadRun(sessionStart(), PARENT), 'main'), startOut(SPEC.CC_RELOAD));
+test('R1 reload: a SessionStart payload with no agent_id, whose session has a plan with two spec files beside it, prints CC_RELOAD with the plan\'s path and the two names alone, also when readParent has an agent id to give', () => {
+  const { payload, planFile } = mainWithPlan(['SPEC-4.md', 'SPEC-5.md']);
+  assert.deepEqual(jsonOut(reloadRun(payload, PARENT), 'main'), startOut(reloadText(planFile, ['SPEC-4.md', 'SPEC-5.md'])));
   assert.deepEqual(dshHits(SPEC.CC_RELOAD), [], 'DSH names in CC_RELOAD');
+  assert.deepEqual(dshHits(SPEC.CC_RELOAD_NO_SPEC), [], 'DSH names in CC_RELOAD_NO_SPEC');
 });
 
 test('R2 reload: a lead and a designer get CC_RELOAD_AGENT, and after it the caller line of the agent id that readParent gives; with main or null, CC_RELOAD_AGENT alone', () => {
@@ -1261,7 +1275,7 @@ test('R3 reload: each of the other five types gets the caller line of the agent 
 });
 
 test('R4 reload: an event other than SessionStart gets no byte, for a main payload and for an agent\'s', () => {
-  assert.notEqual(reloadRun(sessionStart(), PARENT).stdout, '', 'control: SessionStart');
+  assert.notEqual(reloadRun(mainWithPlan().payload, PARENT).stdout, '', 'control: SessionStart');
   for (const payload of [cc('r1-user-prompt'), cc('r1-agent-pre'), cc('r1-subagent-start'), { ...cc('r1-agent-post'), agent_id: AGENT, agent_type: 'agent-swarm:agent-swarm-lead' }]) {
     assertNoByte(reloadRun(payload, PARENT), payload.hook_event_name);
   }
@@ -1315,7 +1329,7 @@ test('D1 dshHits gives [] on each print of moments (with the filled line, marks 
     ['moments, main', run('moments', sessionStart())],
     ['moments, main, marks set (10 and 20)', run('moments', sessionStart(), { options: { check_minutes: '10', close_minutes: '20' } })],
     ['moments, main, a fraction', run('moments', sessionStart(), { options: { check_minutes: '0.5' } })],
-    ['reload, main', run('reload', sessionStart())],
+    ['reload, main', run('reload', mainWithPlan().payload)],
     ['reload, a lead with a caller', reloadRun(agentSessionStart('lead'), PARENT)],
     ['reload, a reviewer with a caller', reloadRun(agentSessionStart('reviewer'), PARENT)],
     ['agent-type, both lines, an agent\'s call', run('agent-type', typed('lead', { model: 'opus', effort: 'high' }, BY_AGENT), { options })],
@@ -1452,13 +1466,17 @@ test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the fro
 test('D6 moments and reload end with exit code 0 and no stdout on an error: a stdin that is no JSON object, a texts module that does not load, and (reload, a lead) a readParent that throws; the payload with no fault prints', () => {
   const copy = copyFront(null);
   const broken = copyFront('hook-texts.mjs');
+  const brokenPlan = copyFront('plan-lib.mjs');
   const nonObjects = ['not json {', '', '   \n', '{"session_id":', '[]', '[{"session_id":"a"}]', 'null', '42', '"text"', 'true'];
+  const main = mainWithPlan().payload; // `reload` of main prints only for a session with a plan
   for (const arg of ['moments', 'reload']) {
-    assert.notEqual(sealedRun(arg, sessionStart()).stdout, '', `${arg}: control, a SessionStart of main`);
+    assert.notEqual(sealedRun(arg, main).stdout, '', `${arg}: control, a SessionStart of main`);
     for (const text of nonObjects) assertNoByte(sealedRun(arg, text), `${arg}, stdin ${JSON.stringify(text)}`);
-    assert.notEqual(node(copy, [arg], asInput(sessionStart()), sealedEnv(), dirname(copy)).stdout, '', `${arg}: control, a copy of the scripts folder as it is`);
-    assertNoByte(node(broken, [arg], asInput(sessionStart()), sealedEnv(), dirname(broken)), `${arg}, hook-texts.mjs does not parse`);
+    assert.notEqual(node(copy, [arg], asInput(main), sealedEnv(), dirname(copy)).stdout, '', `${arg}: control, a copy of the scripts folder as it is`);
+    assertNoByte(node(broken, [arg], asInput(main), sealedEnv(), dirname(broken)), `${arg}, hook-texts.mjs does not parse`);
   }
+  assertNoByte(node(brokenPlan, ['reload'], asInput(main), sealedEnv(), dirname(brokenPlan)), 'reload, plan-lib.mjs does not parse');
+  assert.notEqual(node(brokenPlan, ['moments'], asInput(main), sealedEnv(), dirname(brokenPlan)).stdout, '', 'control: moments does not read plan-lib.mjs');
   const lead = agentSessionStart('lead');
   const gives = sealedTimerRun('reload', lead, { config: { readParent: { answer: PARENT } } });
   assert.notEqual(gives.stdout, '', 'control: the lead, readParent gives a caller');

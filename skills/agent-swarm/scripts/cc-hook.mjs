@@ -21,14 +21,17 @@
 //   byte when there are none.
 // `moments`, `reload`: a SessionStart payload gets the text of hook-texts.mjs as additionalContext; another event, no byte.
 //   For main, `moments` ends with the line of the timer's minutes (MARKS_TEXT filled from the user's settings), which is left
-//   out when settings.mjs cannot be loaded or read.
+//   out when settings.mjs cannot be loaded or read. For main, `reload` gives CC_RELOAD filled with the path of main's PLAN.md and
+//   the names of the spec files beside it (CC_RELOAD_NO_SPEC with the path alone when none stands there), found from the payload's
+//   session id and cwd by `reloadPlan` of plan-lib.mjs, which makes no file; a session with no plan, or with the plan the plugin
+//   made and nobody filled in, gets no byte.
 // `timer`, `timer-start`, `timer-stop`: the payload as Claude Code gave it goes to the functions of cc-timer.mjs, for `timer` with
 //   the marks of the user's settings.
 // A bad argument: one line on stderr (it lists the arguments), exit code 1, no byte on stdout. A payload that is not a JSON
 // object, or an error inside the route: the same for a hook script, `agent-type` and `map`; for `timer`, `timer-start`,
 // `timer-stop`, `moments` and `reload` the line is the same and the exit code is 0 (the hooks design shared part 4).
-// settings.mjs, hook-texts.mjs and cc-timer.mjs are imported by the argument that uses them, at its call; a hook script's
-// route imports none of them.
+// settings.mjs, hook-texts.mjs, plan-lib.mjs (`reload` of main) and cc-timer.mjs are imported by the argument that uses them, at
+// its call; a hook script's route imports none of them.
 // The layout and the rows: the plugin's interface design; the reasons: spec M2, M7, M13; spec M5, M25.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -217,6 +220,15 @@ async function marksLine(texts) {
   }
 }
 
+// The `reload` text of main: CC_RELOAD with main's PLAN.md and the spec files beside it (CC_RELOAD_NO_SPEC when there is none); '' when the
+// session has no plan or only the blank one. The payload goes through `translate` so that the plan is found as hook A finds it.
+async function mainReloadText(texts, payload) {
+  const found = (await importHere('plan-lib.mjs')).reloadPlan(translate(payload));
+  if (found === null) return '';
+  if (found.specs.length === 0) return texts.fill(texts.CC_RELOAD_NO_SPEC, { plan: found.plan });
+  return texts.fill(texts.CC_RELOAD, { plan: found.plan, specs: found.specs.join(', ') });
+}
+
 // the hooks design M21 and M6: the SessionStart texts `moments` and `reload`.
 async function sessionAnswer(arg, payload) {
   if (payload.hook_event_name !== 'SessionStart') return '';
@@ -228,7 +240,7 @@ async function sessionAnswer(arg, payload) {
       text = line === '' ? texts.CC_MOMENTS : `${texts.CC_MOMENTS}${MOMENTS_JOIN}${line}`;
     }
   } else if (!hasAgentId(payload)) {
-    text = texts.CC_RELOAD;
+    text = await mainReloadText(texts, payload);
   } else {
     const m = typeof payload.agent_type === 'string' ? AGENT_FILE.exec(payload.agent_type) : null;
     if (m) { // an agent of the plugin; the caller's line stood in its prompt, which a compaction may leave out

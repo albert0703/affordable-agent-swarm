@@ -5,7 +5,9 @@
 //  - the Claude Code texts (`CLAUDE_CODE`, `CC_MOMENTS`, `CC_RELOAD`, `CC_RELOAD_AGENT`) are the spans between the backticks of
 //    «Shared part 1» (the hooks design, SHA-256 of the file starts BE5AED97): `\n` in a span is a newline, `${NAME}` the text
 //    of that export, put in as a JS template literal puts it in. The block below was written into this file by a script from those
-//    lines, not typed; `CC_MOMENTS` is the 10 lines of the block at :292-301 joined by `\n`.
+//    lines, not typed; `CC_MOMENTS` is the 10 lines of the block at :292-301 joined by `\n`. The words of `CC_RELOAD`, `CC_RELOAD_NO_SPEC` and
+//    of line 4 of `CC_MOMENTS` are those of the spec of the texts after a compaction (its text 1 and text 2), which replaced the words of
+//    «Shared part 1» there.
 //  - `CLAUDE_CODE.MARKS_TEXT`, the 15th key (row HG; «After the six pieces», part "The timer's minutes in the start texts", :734), is the
 //    span between the backticks of that line, copied by a script (the test writer's extract script), not typed (SHA-256 of
 //    the hooks design starts BF19225A). Seven of the 14 keys of «Shared part 1» are left: the overdue texts are the DSH timer's alone.
@@ -38,13 +40,14 @@ const CALLER_LINE = `Your caller's agent id: <caller>.`;
 const STOP_SEND_TEXT = `Agent timer: your final text reaches main, not your caller <parent>. Your work is done: send <parent> your RETURN with SendMessage, then end your turn. You wait for <parent>'s answer to a message you sent: end your turn again.`;
 const STOPPED_TEXT = `Agent timer: <child>, which you stopped, is an agent of <parent>. Tell <parent> with SendMessage.`;
 const MARKS_TEXT = `The timer's check comes at <think> minutes of an agent's run, and its close at <close> minutes. The user changes the two with the settings check_minutes and close_minutes (TUNING.md). The newest line of this kind is the one that holds.`;
-const CC_RELOAD = `agent-swarm: this compaction kept at most the first 5,000 tokens of a skill you had loaded, or dropped it. If you loaded the skill agent-swarm before it, load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.`;
+const CC_RELOAD = `agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan> and, beside it, <specs>. Where the summary above differs from them, they hold.`;
+const CC_RELOAD_NO_SPEC = `agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan>; no spec stands beside it. Where the summary above differs from them, they hold.`;
 const CC_RELOAD_AGENT = `agent-swarm: this compaction dropped the text of the skill agent-swarm that your agent file loaded at your start. Load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.`;
 const CC_MOMENTS = [
   "Who does the work. You will want to do the work yourself, and your context runs out: what you read and run stays in it until a compaction drops it. The skill agent-swarm (the Skill tool, agent-swarm:agent-swarm) decides what goes to an agent and how. Load it at these moments, and before your next call write the plan by its sections 1 to 6:",
   "",
   "- At the start of a task (a change, a question, a search, an audit, a review), you cannot list the tool calls that finish it. When you can, list them in the todo list.",
-  "- Work you kept needs a call you did not list, or you compacted during the task.",
+  "- Work you kept needs a call you did not list.",
   "- A search or a listing returns items that each need reading, a judgment or an edit.",
   "- Code is to be written beyond a few edits in files you already have open.",
   "- An approach must trade off two or more of: API contract, storage, failure handling, concurrency, security.",
@@ -59,7 +62,7 @@ const CLAUDE_CODE_WORDS = {
 const CLAUDE_CODE_KEYS = ['THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CLOSE_TEXT_MAIN', 'CALLER_LINE', 'STOP_SEND_TEXT', 'STOPPED_TEXT', 'MARKS_TEXT'];
 const DSH_KEYS = ['START_NOTICE_TEXT', 'THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CALL_SENTENCE', 'BELOW_SENTENCE', 'SEND_SENTENCE',
   'CLOSED_SEND_SENTENCE', 'OVERDUE_TEXT'];
-const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_AGENT', 'CLAUDE_CODE', 'DSH', 'MIN', 'fill', 'fmtMin'];
+const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT', 'CLAUDE_CODE', 'DSH', 'MIN', 'fill', 'fmtMin'];
 
 // ---- DSH's words: lines 53-78 of 49b33be:skills/agent-swarm/cordis/subagent-timer.mjs, as they stand -------------------------------
 const DSH_TODAY = (() => {
@@ -92,15 +95,15 @@ Subagent timer: your agent <child> has run <overdue> minutes and its run has not
   return { START_NOTICE_TEXT, THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CALL_SENTENCE, BELOW_SENTENCE, SEND_SENTENCE, CLOSED_SEND_SENTENCE, OVERDUE_TEXT };
 })();
 
-// Every text a Claude Code session reads: the 8 keys, the moments and the two reloads.
+// Every text a Claude Code session reads: the 8 keys, the moments and the three reloads.
 const claudeCodeTexts = (mod) => [
   ...Object.entries(mod.CLAUDE_CODE).map(([key, text]) => [`CLAUDE_CODE.${key}`, text]),
-  ['CC_MOMENTS', mod.CC_MOMENTS], ['CC_RELOAD', mod.CC_RELOAD], ['CC_RELOAD_AGENT', mod.CC_RELOAD_AGENT],
+  ['CC_MOMENTS', mod.CC_MOMENTS], ['CC_RELOAD', mod.CC_RELOAD], ['CC_RELOAD_NO_SPEC', mod.CC_RELOAD_NO_SPEC], ['CC_RELOAD_AGENT', mod.CC_RELOAD_AGENT],
 ];
 
 // ---- the exports ----------------------------------------------------------------------------------------------------------------
 
-test('H1 the module exports MIN, fmtMin, fill, DSH, CLAUDE_CODE, CC_MOMENTS, CC_RELOAD and CC_RELOAD_AGENT, each of the kind its words give (:269-272, :290-309)', async () => {
+test('H1 the module exports MIN, fmtMin, fill, DSH, CLAUDE_CODE, CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT, each of the kind its words give (:269-272, :290-309)', async () => {
   const mod = await load();
   const missing = EXPORT_NAMES.filter((name) => !(name in mod));
   assert.deepEqual(missing, []);
@@ -109,7 +112,7 @@ test('H1 the module exports MIN, fmtMin, fill, DSH, CLAUDE_CODE, CC_MOMENTS, CC_
   assert.equal(typeof mod.fill, 'function');
   assert.equal(typeof mod.DSH, 'object');
   assert.equal(typeof mod.CLAUDE_CODE, 'object');
-  for (const name of ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_AGENT']) assert.equal(typeof mod[name], 'string', name);
+  for (const name of ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT']) assert.equal(typeof mod[name], 'string', name);
 });
 
 test('H2 MIN is 60000, the milliseconds of a minute (:269 "MIN = 60_000")', async () => {
@@ -137,7 +140,7 @@ test('H3b fmtMin rounds a fraction of a minute to 2 decimals and writes a whole 
 
 // The keys of the one regular expression of :269. Each key gets its own test, so that a key the code lacks is named: the old `fill` of
 // 49b33be:84 had six keys and no `caller`.
-const FILL_KEYS = ['think', 'close', 'overdue', 'parent', 'child', 'below', 'caller'];
+const FILL_KEYS = ['think', 'close', 'overdue', 'parent', 'child', 'below', 'caller', 'plan', 'specs'];
 for (const key of FILL_KEYS) {
   test(`H4a fill puts the value of vars.${key} where the text holds <${key}> (:269)`, async () => {
     const { fill } = await load();
@@ -145,12 +148,12 @@ for (const key of FILL_KEYS) {
   });
 }
 
-test('H4b fill with all seven keys at once gives each its own value (distinct values: a value copied to the wrong key shows)', async () => {
+test('H4b fill with all nine keys at once gives each its own value (distinct values: a value copied to the wrong key shows)', async () => {
   const { fill } = await load();
-  const vars = { think: 'T1', close: 'C2', overdue: 'O3', parent: 'P4', child: 'K5', below: 'B6', caller: 'L7' };
+  const vars = { think: 'T1', close: 'C2', overdue: 'O3', parent: 'P4', child: 'K5', below: 'B6', caller: 'L7', plan: 'P8', specs: 'S9' };
   assert.equal(
-    fill('<think>|<close>|<overdue>|<parent>|<child>|<below>|<caller>', vars),
-    'T1|C2|O3|P4|K5|B6|L7',
+    fill('<think>|<close>|<overdue>|<parent>|<child>|<below>|<caller>|<plan>|<specs>', vars),
+    'T1|C2|O3|P4|K5|B6|L7|P8|S9',
   );
 });
 
@@ -165,7 +168,7 @@ test('H4d fill fills every place of a key, not the first alone (:269, the /g fla
   assert.equal(fill('<child> then <child>, <caller> and <caller>', { child: 'a1', caller: 'b2' }), 'a1 then a1, b2 and b2');
 });
 
-test('H4e a <name> that is no key of fill stays, also when vars holds it (the regular expression lists the seven)', async () => {
+test('H4e a <name> that is no key of fill stays, also when vars holds it (the regular expression lists the nine)', async () => {
   const { fill } = await load();
   assert.equal(fill('<other> <system-reminder> <think>', { other: 'X', 'system-reminder': 'Y', think: 'T' }), '<other> <system-reminder> T');
 });
@@ -247,9 +250,10 @@ test('H6c CC_MOMENTS equals the 10 lines of :292-301 joined by \\n, with no \\n 
   assert.equal(text.split('\n').length, 10);
 });
 
-test('H6d CC_RELOAD equals its words in shared part 1 (:308)', async () => {
-  const { CC_RELOAD: text } = await load();
+test('H6d CC_RELOAD and CC_RELOAD_NO_SPEC equal their words in the spec of the texts after a compaction (text 1)', async () => {
+  const { CC_RELOAD: text, CC_RELOAD_NO_SPEC: noSpec } = await load();
   assert.equal(text, CC_RELOAD);
+  assert.equal(noSpec, CC_RELOAD_NO_SPEC);
 });
 
 test('H6e CC_RELOAD_AGENT equals its words in shared part 1 (:309)', async () => {
@@ -291,7 +295,7 @@ test('H6h the Claude Code texts have no <system-reminder> tag (:271); control: t
 
 // ---- a Claude Code text holds no name of DSH --------------------------------------------------------------------------------------
 
-test('H7a dshHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in the DSH texts', async () => {
+test('H7a dshHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in the DSH texts', async () => {
   // control, before the module is loaded: the lookup is no blind one
   const think = dshHits(DSH_TODAY.THINK_TEXT);
   assert.ok(think.some((hit) => hit.names.includes('send_message')), `control: no hit of send_message in ${JSON.stringify(think)}`);
@@ -299,7 +303,7 @@ test('H7a dshHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT amon
   assert.ok(overdue.some((hit) => hit.names.includes('interrupt_agent')), `control: no hit of interrupt_agent in ${JSON.stringify(overdue)}`);
   const mod = await load();
   const texts = claudeCodeTexts(mod);
-  assert.equal(texts.length, 11);
+  assert.equal(texts.length, 12);
   assert.ok(texts.some(([name]) => name === 'CLAUDE_CODE.MARKS_TEXT'), 'MARKS_TEXT is among the texts looked at');
   const found = texts.map(([name, text]) => ({ name, hits: dshHits(text) })).filter((x) => x.hits.length > 0);
   assert.deepEqual(found, []);

@@ -1,13 +1,15 @@
 // hook-texts.mjs - the texts of the agent timer for the two harnesses, in one file (the hooks design shared part 1; spec R3, R8).
 //
 //   MIN, fmtMin(ms), fill(text, vars)   a minute in ms; ms as the minutes a text shows; `<think>`, `<close>`, `<overdue>`,
-//                                       `<parent>`, `<child>`, `<below>` and `<caller>` of a text filled from `vars`
+//                                       `<parent>`, `<child>`, `<below>`, `<caller>`, `<plan>` and `<specs>` of a text filled from `vars`
 //                                       (a key absent from `vars` leaves its `<key>` as it stands)
 //   DSH           the timer texts a DSH session reads: the texts of cordis/subagent-timer.mjs, word for word
 //   CLAUDE_CODE   the timer texts a Claude Code session reads: no <system-reminder> tag, no name of a DSH tool, no start notice
 //   CC_MOMENTS    the text of the SessionStart row `moments` for main in Claude Code
-//   CC_RELOAD     the text after a compaction of main in Claude Code
-//   CC_RELOAD_AGENT  the same for an agent whose agent file preloads the skill
+//   CC_RELOAD     the text after a compaction of main in Claude Code: it asks main to read its plan (`<plan>`) and the spec files
+//                 beside it (`<specs>`), filled by `fill`
+//   CC_RELOAD_NO_SPEC  the same for a plan with no spec file beside it (`<plan>` alone)
+//   CC_RELOAD_AGENT  the text after a compaction of an agent whose agent file preloads the skill
 //
 // The marks of the timer are not in this file: they are a user's setting, and settings.mjs reads them.
 // This file imports nothing, and every object it exports is frozen.
@@ -18,7 +20,7 @@ export const fmtMin = (ms) => {
   const m = ms / MIN;
   return String(Number.isInteger(m) ? m : Math.round(m * 100) / 100);
 };
-export const fill = (text, vars) => text.replace(/<(think|close|overdue|parent|child|below|caller)>/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
+export const fill = (text, vars) => text.replace(/<(think|close|overdue|parent|child|below|caller|plan|specs)>/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 
 // ---- DSH ----------------------------------------------------------------------------------------------------------------
 
@@ -90,7 +92,7 @@ export const CC_MOMENTS = [
   'Who does the work. You will want to do the work yourself, and your context runs out: what you read and run stays in it until a compaction drops it. The skill agent-swarm (the Skill tool, agent-swarm:agent-swarm) decides what goes to an agent and how. Load it at these moments, and before your next call write the plan by its sections 1 to 6:',
   '',
   '- At the start of a task (a change, a question, a search, an audit, a review), you cannot list the tool calls that finish it. When you can, list them in the todo list.',
-  '- Work you kept needs a call you did not list, or you compacted during the task.',
+  '- Work you kept needs a call you did not list.',
   '- A search or a listing returns items that each need reading, a judgment or an edit.',
   '- Code is to be written beyond a few edits in files you already have open.',
   '- An approach must trade off two or more of: API contract, storage, failure handling, concurrency, security.',
@@ -99,6 +101,8 @@ export const CC_MOMENTS = [
   '"I can do it" and "it fits my context" do not skip a moment.',
 ].join('\n');
 
-export const CC_RELOAD = 'agent-swarm: this compaction kept at most the first 5,000 tokens of a skill you had loaded, or dropped it. If you loaded the skill agent-swarm before it, load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.';
+export const CC_RELOAD = 'agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan> and, beside it, <specs>. Where the summary above differs from them, they hold.';
+
+export const CC_RELOAD_NO_SPEC = 'agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan>; no spec stands beside it. Where the summary above differs from them, they hold.';
 
 export const CC_RELOAD_AGENT = 'agent-swarm: this compaction dropped the text of the skill agent-swarm that your agent file loaded at your start. Load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.';

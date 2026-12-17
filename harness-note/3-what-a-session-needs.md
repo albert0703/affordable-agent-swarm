@@ -27,7 +27,7 @@ What holds it in the skill:
 - The `subagent_type` of a dispatch names the type: `agent-swarm:agent-swarm-<type>`. The agent file of the type holds `called.md`, then the file of the type, and the hook `called-files.mjs` gives the session its start text at its start.
 - The files are small. `called.md` has about 8,700 bytes, and a type file runs from about 200 bytes, `helper.md`, to about 5,100, `test-writer.md`.
 - A type that calls no agent, such as the investigator or the helper, is sent to no line of `SKILL.md`. A lead calls agents, so its agent file loads the skill.
-- After a compaction the plugin's `compact` row runs the same hook, and the start text comes back. Main is told to load the skill again when it had loaded it.
+- After a compaction the plugin's `compact` row runs the same hook, and the start text comes back. Main is told to read its plan and the spec files beside it before its next act, when its plan is filled in.
 
 Considered: five of ten stacks load little at install. Solved: the point names the heavy stacks, gstack and ECC.
 

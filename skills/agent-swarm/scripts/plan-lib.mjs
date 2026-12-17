@@ -1,6 +1,7 @@
 // plan-lib.mjs - the logic of the plan hooks, as exported functions with no code that runs at import. Four entry
 // files call it: plan-file.mjs (UserPromptSubmit), plan-dispatch.mjs (PreToolUse on `subagent`), plan-write.mjs
-// (PostToolUse on `write` and `edit`) and the command plan-make.mjs (a session makes its own plan). Spec:
+// (PostToolUse on `write` and `edit`) and the command plan-make.mjs (a session makes its own plan); cc-hook.mjs calls reloadPlan
+// (read only) for its `reload` route, the text after a compaction of main. Spec:
 // the spec of the plan hooks and its later designs, which are not in this repository.
 //
 // What it is for: a session the human talks to (id `session-<uuid>`), and a subagent that made its own plan with
@@ -651,6 +652,19 @@ export function planFileAnswer(input) {
     }
   }
   return out.length > 0 ? answerA(out.join('\n')) : null;
+}
+
+/**
+ * The plan of the session a payload names, for the text that cc-hook.mjs `reload` gives main after a compaction: `{ plan, specs }`,
+ * the path of its PLAN.md and the names of the spec files beside it (as hook A's first line names them), or null when the payload is
+ * not acted on (actContext), the plan file is not there, or the plan is blank: hook A's check (unfilledNumbers) finds the title line,
+ * line 1, still the template's. It reads files and the state file and makes none, and does not clean up.
+ */
+export function reloadPlan(input) {
+  const ctx = actContext(input);
+  if (!ctx || !existsSync(ctx.planFile)) return null;
+  if (unfilledNumbers(splitLines(readFileSync(ctx.planFile, 'utf8')), unfilledSet()).includes(1)) return null;
+  return { plan: ctx.planFile, specs: specFilesOf(ctx.planDir).map((s) => s.name) };
 }
 
 // ---- hook B (section 6) --------------------------------------------------------------------------------------------
