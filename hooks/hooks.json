@@ -24,8 +24,10 @@
     ],
     "PostToolUse": [
       { "matcher": "Write|Edit", "hooks": [
-        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-write.mjs", "timeout": 20 },
-        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" scope-words-guard.mjs", "timeout": 20 }
+        { "type": "command", "if": "Write(//**/plan/*/*.md)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-write.mjs", "timeout": 20 },
+        { "type": "command", "if": "Write(//**/plan/*/*.md)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" scope-words-guard.mjs", "timeout": 20 },
+        { "type": "command", "if": "Edit(//**/plan/*/*.md)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-write.mjs", "timeout": 20 },
+        { "type": "command", "if": "Edit(//**/plan/*/*.md)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" scope-words-guard.mjs", "timeout": 20 }
       ] },
       { "hooks": [
         { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" timer", "timeout": 20 }
@@ -37,7 +39,7 @@
       ] }
     ],
     "SubagentStart": [
-      { "hooks": [
+      { "matcher": "^agent-swarm:agent-swarm-", "hooks": [
         { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" called-files.mjs", "timeout": 20 },
         { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" timer-start", "timeout": 20 }
       ] }

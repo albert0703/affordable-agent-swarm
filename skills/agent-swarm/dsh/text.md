@@ -68,17 +68,6 @@ DSH:
 4.8. **How many.** One agent per piece whose Who is an agent: the pieces give the number. The harness runs `maxActiveSubagents` agents at one time (the `dsh-subagent` row of the profile's `cordis.patch.yml`), counting the agents your agents start. Pieces past that count wait for a slot; they are not joined to fit it.
 ~~~~
 
-## SKILL.md 7.1
-T2 (spec M24, R16): an `Agent` call without the key runs in the background for main and in the foreground for a called agent, so the sentence names `run_in_background: true`; it holds in both and under the dispatch guard. The sentence is added to 7.1 on the same line (the line count stays). DSH has no such sentence: its dispatch tool returns at once. DSH block: 49b33be:96.
-Claude Code:
-~~~~
-7.1. The agents of the pieces that start now go in this one message, with a reviewer that a piece's Shown done by starts now. An `Agent` call sets `run_in_background: true`.
-~~~~
-DSH:
-~~~~
-7.1. The agents of the pieces that start now go in this one message, with a reviewer that a piece's Shown done by starts now.
-~~~~
-
 ## SKILL.md 8, the table
 T4, TP (spec R18; the settings design, (2), row "Text a session reads"; «The cut», row TP). In Claude Code the model of a type is the user's setting and the plugin's hook puts it into the call, so the file has no table of models: its heading is followed by 8.1. In DSH a session reads the settings with `settings.mjs --print dsh`, and one sentence stands where 49b33be's table stood. The Claude Code block is the heading line (found once in SKILL.md); the DSH block is the heading, an empty line and that sentence (lines DSH has and Claude Code lacks, as the item of the H8 row has).
 Claude Code:
@@ -138,11 +127,11 @@ DSH:
 ~~~~
 
 ## SKILL.md 10.6, the dispatch and its seven lines
-T2, T3. In Claude Code the dispatch is an `Agent` call; the type is its `subagent_type`, so the template has no first line `agent-swarm: <type>` and holds seven lines, and the call sets `run_in_background: true` (T2).
+T3. In Claude Code the dispatch is an `Agent` call; the type is its `subagent_type`, so the template has no first line `agent-swarm: <type>` and holds seven lines.
 DSH keeps 49b33be's line 137 and the template's first line (line 140 there).
 Claude Code:
 ~~~~
-10.6. A dispatch is an `Agent` call with `subagent_type: agent-swarm:agent-swarm-<type>`, `<type>` being designer, lead, investigator, implementer, test-writer, reviewer or helper. An `Agent` call sets `run_in_background: true`. Its prompt has no `agent-swarm:` line; it has these seven lines, in this order:
+10.6. A dispatch is an `Agent` call with `subagent_type: agent-swarm:agent-swarm-<type>`, `<type>` being designer, lead, investigator, implementer, test-writer, reviewer or helper. The agent runs in the background. Its prompt has no `agent-swarm:` line; it has these seven lines, in this order:
 
 ```
 ~~~~

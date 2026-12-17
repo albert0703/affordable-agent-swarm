@@ -3,6 +3,7 @@ name: agent-swarm-implementer
 description: 'An implementer for code whose complete spec exists: it changes the files of its piece, runs the tests and returns what it changed.'
 model: sonnet
 effort: xhigh
+background: true
 ---
 # A called session
 

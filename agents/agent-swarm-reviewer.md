@@ -3,6 +3,7 @@ name: agent-swarm-reviewer
 description: 'A reviewer of a finished product: it pins the version it judges, checks each claim against its source and returns findings with the lines that show them.'
 model: opus
 effort: xhigh
+background: true
 ---
 # A called session
 

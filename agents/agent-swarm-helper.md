@@ -3,6 +3,7 @@ name: agent-swarm-helper
 description: 'A helper for mechanical work over a list of items: it returns a verdict per item with the line that shows it.'
 model: sonnet
 effort: xhigh
+background: true
 ---
 # A called session
 

@@ -3,6 +3,7 @@ name: agent-swarm-investigator
 description: 'An investigator for a missing fact that takes reading and a judgment (how an area works, why something fails, what files or logs show): it returns what it found, each claim with its source.'
 model: opus
 effort: xhigh
+background: true
 ---
 # A called session
 

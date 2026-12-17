@@ -3,6 +3,7 @@ name: agent-swarm-designer
 description: 'A designer for a decision that trades off two or more of API contract, storage, failure handling, concurrency and security: it maps what is there, writes candidates against a bar and returns a pick with its runs.'
 model: inherit
 effort: xhigh
+background: true
 skills: [agent-swarm:agent-swarm]
 ---
 # A called session

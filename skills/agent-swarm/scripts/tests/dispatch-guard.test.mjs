@@ -278,7 +278,6 @@ function cc(over = {}, { agent = false, top = {}, ...opts } = {}) {
   return pre('subagent', ccCall(over), { top: { ...(agent ? CC_AGENT : CC_MAIN), ...top }, ...opts });
 }
 
-const BG_TEXT = `${BLOCK}an Agent call runs in the background: set run_in_background to true. The agent's messages come back to you; while you wait for them, end your turn.`;
 const typeHead = (value) => `${BLOCK}the Agent call names subagent_type "${value}"`;
 const typeTail = () => '. With the plugin agent-swarm on, a call with no type, or of type general-purpose, claude or fork, is written as one of the seven agents agent-swarm:agent-swarm-<type> '
   + `(designer, lead, investigator, implementer, test-writer, reviewer, helper) and in the skill's form:\n${today().ccTemplate}`;
@@ -359,68 +358,54 @@ test('HC-C6 Claude Code, type: each of the seven agents agent-swarm:agent-swarm-
   }
 });
 
-test('HC-C7 Claude Code, order: Piece, then type, then background; the first refusal is the one given', () => {
+test('HC-C7 Claude Code, order: Piece, then type; the first refusal is the one given, and run_in_background false adds none', () => {
   const { ccPiece } = today();
-  // no Piece line, a type outside the seven, a main call in the foreground: three refusals, Piece first
-  assert.equal(cc({ prompt: 'Task: x', subagent_type: 'general-purpose', run_in_background: false }).reason, ccPiece, 'Piece before type and background');
-  // a Piece line, a type outside the seven, the foreground: type before background, for main and for an agent
-  assert.equal(cc({ subagent_type: 'general-purpose', run_in_background: false }).reason, typeHead('general-purpose') + typeTail(), 'type before background, main');
-  assert.equal(cc({ subagent_type: 'general-purpose', run_in_background: false }, { agent: true }).reason, typeHead('general-purpose') + typeTail(), 'type before background, agent');
-  // no Piece line and the foreground: Piece before background
-  assert.equal(cc({ prompt: 'Task: x', run_in_background: false }).reason, ccPiece, 'Piece before background');
-  // a right call in the foreground: background alone
-  assert.equal(cc({ run_in_background: false }).reason, BG_TEXT, 'background last');
+  // no Piece line, a type outside the seven, run_in_background false: two refusals, Piece first
+  assert.equal(cc({ prompt: 'Task: x', subagent_type: 'general-purpose', run_in_background: false }).reason, ccPiece, 'Piece before type');
+  // a Piece line, a type outside the seven, run_in_background false: the type text, for main and for an agent
+  assert.equal(cc({ subagent_type: 'general-purpose', run_in_background: false }).reason, typeHead('general-purpose') + typeTail(), 'type, main');
+  assert.equal(cc({ subagent_type: 'general-purpose', run_in_background: false }, { agent: true }).reason, typeHead('general-purpose') + typeTail(), 'type, agent');
+  // no Piece line and run_in_background false: the Piece text
+  assert.equal(cc({ prompt: 'Task: x', run_in_background: false }).reason, ccPiece, 'Piece, background false');
+  // a right call with run_in_background false: no refusal
+  assert.equal(cc({ run_in_background: false }).decision, 'allow', 'a right call, background false');
 });
 
-test('HC-C8 Claude Code, background: a main session\'s Agent call with run_in_background false is refused with the background text; absent or true is not', () => {
-  const r = cc({ run_in_background: false });
-  assert.equal(r.decision, 'deny');
-  assert.equal(r.reason, BG_TEXT);
-  assert.equal(cc({ run_in_background: undefined }).decision, 'allow', 'no key: it starts in the background (r4-c)');
-  assert.equal(cc({ run_in_background: true }).decision, 'allow', 'true');
-});
-
-test('HC-C9 Claude Code, background: a called agent\'s Agent call is refused with the same text when run_in_background is false or the text "false"; true, the text "true" and absent are not refused', () => {
-  for (const value of [false, 'false']) {
-    const r = cc({ run_in_background: value }, { agent: true });
-    assert.equal(r.decision, 'deny', `run_in_background ${JSON.stringify(value)}`);
-    assert.equal(r.reason, BG_TEXT, `run_in_background ${JSON.stringify(value)}`);
-    assert.doesNotMatch(r.reason, /and its result/, 'N6: the text does not promise the result');
+test('HC-C8 Claude Code, background: a main session\'s Agent call is not refused for run_in_background, false, absent or true', () => {
+  for (const value of [false, undefined, true]) {
+    assert.equal(cc({ run_in_background: value }).decision, 'allow', `run_in_background ${JSON.stringify(value)}`);
+    assert.equal(cc({ run_in_background: value }).reason, undefined, `run_in_background ${JSON.stringify(value)}: no text`);
   }
-  for (const value of [true, 'true', undefined]) {
+});
+
+test('HC-C9 Claude Code, background: a called agent\'s Agent call is not refused for run_in_background, false, the text "false", true, the text "true" or absent', () => {
+  for (const value of [false, 'false', true, 'true', undefined]) {
     assert.equal(cc({ run_in_background: value }, { agent: true }).decision, 'allow', `run_in_background ${JSON.stringify(value)}`);
   }
 });
 
-test('HC-C10 Claude Code, background: a payload with agent_type and no agent_id (a main session\'s) and the same payload with agent_id (a called agent\'s) get the same answer: false is refused, no value is not', () => {
+test('HC-C10 Claude Code, background: a payload with agent_type and no agent_id (a main session\'s) and the same payload with agent_id (a called agent\'s) get the same answer: allowed, whatever run_in_background is', () => {
   const top = { agent_type: 'agent-swarm:agent-swarm-lead' };
   for (const [who, payloadTop] of [['no agent_id', top], ['agent_id set', { ...top, agent_id: 'a9f2c41d7e3b05a68' }]]) {
-    assert.equal(cc({ run_in_background: false }, { top: payloadTop }).reason, BG_TEXT, `${who}, false`);
+    assert.equal(cc({ run_in_background: false }, { top: payloadTop }).decision, 'allow', `${who}, false`);
     assert.equal(cc({ run_in_background: undefined }, { top: payloadTop }).decision, 'allow', `${who}, no key`);
   }
 });
 
-test('HC-C11 Claude Code, background: for a main session and for a called agent alike, the refusal is String(value) === "false" (false and the text "false" alone)', () => {
+test('HC-C11 Claude Code, background: for a main session and for a called agent alike, no value of run_in_background is refused', () => {
   for (const agent of [false, true]) {
-    for (const value of [false, 'false']) {
-      const r = cc({ run_in_background: value }, { agent });
-      assert.equal(r.decision, 'deny', `agent ${agent}, run_in_background ${JSON.stringify(value)}`);
-      assert.equal(r.reason, BG_TEXT, `agent ${agent}, run_in_background ${JSON.stringify(value)}`);
-    }
-    for (const value of [true, 'true', 1, 0, null, '', 'False', 'FALSE', ' false']) {
+    for (const value of [false, 'false', true, 'true', 1, 0, null, '', 'False', 'FALSE', ' false']) {
       assert.equal(cc({ run_in_background: value }, { agent }).decision, 'allow', `agent ${agent}, run_in_background ${JSON.stringify(value)}`);
     }
   }
 });
 
-test('HC-C19 Claude Code, background, a lead and a designer start an agent: for a main session and for a called agent, a missing value, true and the text "true" pass and false and the text "false" are refused', () => {
+test('HC-C19 Claude Code, background, a lead and a designer start an agent: for a main session and for a called agent, a missing value, true, the text "true", false and the text "false" all pass', () => {
   for (const type of ['lead', 'designer']) {
     for (const agent of [false, true]) {
-      for (const [what, value, passes] of [['missing', undefined, true], ['true', true, true], ['"true"', 'true', true], ['false', false, false], ['"false"', 'false', false]]) {
-        const r = cc({ subagent_type: ccType(type), run_in_background: value }, { agent });
+      for (const [what, value] of [['missing', undefined], ['true', true], ['"true"', 'true'], ['false', false], ['"false"', 'false']]) {
         const label = `${type}, ${agent ? 'called agent' : 'main session'}, ${what}`;
-        assert.equal(r.decision, passes ? 'allow' : 'deny', label);
-        if (!passes) assert.equal(r.reason, BG_TEXT, label);
+        assert.equal(cc({ subagent_type: ccType(type), run_in_background: value }, { agent }).decision, 'allow', label);
       }
     }
   }
@@ -472,7 +457,7 @@ test('HC-C14 Claude Code, commands: a tool that is not an Agent call is not refu
       assert.equal(pre(tool, input, { top: agent ? CC_AGENT : CC_MAIN }).decision, 'allow', `${tool}, agent ${agent}`);
     }
   }
-  assert.equal(cc({ run_in_background: false }).reason, BG_TEXT, 'control: an Agent call with the same key is refused with the background text');
+  assert.equal(cc({ run_in_background: false, subagent_type: 'general-purpose' }).reason, typeHead('general-purpose') + typeTail(), 'control: an Agent call with the same key is read by the guard, and refused for its type');
 });
 
 test('HC-C15 Claude Code: another hook event is not refused, for the call that PreToolUse refuses', () => {
@@ -481,13 +466,11 @@ test('HC-C15 Claude Code: another hook event is not refused, for the call that P
   assert.equal(cc(call).reason, today().ccPiece, 'control: PreToolUse');
 });
 
-test('HC-C16 Claude Code: dshHits gives [] on each refusal text (Piece, type named and absent, background of a main session and of an agent); on today\'s DSH texts it gives hits', () => {
+test('HC-C16 Claude Code: dshHits gives [] on each refusal text (Piece, type named and absent); on today\'s DSH texts it gives hits', () => {
   const texts = {
     Piece: cc({ prompt: 'Task: x' }).reason,
     'type, named': cc({ subagent_type: 'general-purpose' }).reason,
     'type, absent': cc({ subagent_type: undefined }, { agent: true }).reason,
-    'background, main': cc({ run_in_background: false }).reason,
-    'background, agent': cc({ run_in_background: false }, { agent: true }).reason,
   };
   for (const [what, text] of Object.entries(texts)) {
     assert.ok(text.startsWith(BLOCK), `${what}: not a refusal of the guard: ${text}`);
@@ -902,8 +885,8 @@ const G1_THREE = {
 const CALLED = { agent_id: 'a9f2c41d7e3b05a68' };
 const G1_OTHER = {
   'a call with no Piece line': [g1Call({ prompt: 'Task: add the test' }), today().ccPiece],
-  'a lead with run_in_background false': [g1Call({ run_in_background: false }), BG_TEXT],
-  'a called agent\'s call with run_in_background "false"': [g1Call({ run_in_background: 'false' }, CALLED), BG_TEXT],
+  'a lead with run_in_background false': [g1Call({ run_in_background: false }), undefined],
+  'a called agent\'s call with run_in_background "false"': [g1Call({ run_in_background: 'false' }, CALLED), undefined],
   'a called agent\'s call with run_in_background true': [g1Call({}, CALLED), undefined],
   'a Bash command': [{ session_id: 'g1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }, undefined],
   'the PostToolUse event of a call that PreToolUse refuses': [{ ...g1Call({ subagent_type: 'general-purpose' }), hook_event_name: 'PostToolUse' }, undefined],

@@ -93,7 +93,7 @@ The cheapest check that can show the product wrong:
 
 ## 7. Which pieces start now
 
-7.1. The agents of the pieces that start now go in this one message, with a reviewer that a piece's Shown done by starts now. An `Agent` call sets `run_in_background: true`.
+7.1. The agents of the pieces that start now go in this one message, with a reviewer that a piece's Shown done by starts now.
 
 7.2. The test writer's `Context:` quotes the public surface its tests call, and its `Do not:` names the implementation files. The implementer's `Piece:` line names the test writer of its change.
 
@@ -127,7 +127,7 @@ The cheapest check that can show the product wrong:
 
 10.5. The prompt gives the Task and the bar. The steps are the called session's: it names them itself and asks you for what it lacks. Your reasoning, your guess of the answer and the story of how you got here stay out of it.
 
-10.6. A dispatch is an `Agent` call with `subagent_type: agent-swarm:agent-swarm-<type>`, `<type>` being designer, lead, investigator, implementer, test-writer, reviewer or helper. An `Agent` call sets `run_in_background: true`. Its prompt has no `agent-swarm:` line; it has these seven lines, in this order:
+10.6. A dispatch is an `Agent` call with `subagent_type: agent-swarm:agent-swarm-<type>`, `<type>` being designer, lead, investigator, implementer, test-writer, reviewer or helper. The agent runs in the background. Its prompt has no `agent-swarm:` line; it has these seven lines, in this order:
 
 ```
 Piece: <n> of <N> — <the plan's path, step and piece (<path>, step <s>, piece <p>); the other pieces, what this one shares with them, the pieces that wait and why> | whole — <the plan's path, step and piece; what ties the work together>

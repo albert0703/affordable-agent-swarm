@@ -889,11 +889,13 @@ test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handle
     ['SessionStart', 'compact', ['reload', 'called-files.mjs']],
     ['UserPromptSubmit', '(none)', ['plan-file.mjs']], // the parent's change of shared part 3 (row HE): called-files.mjs leaves this group
     ['PreToolUse', 'Agent', ['dispatch-guard.mjs', 'plan-dispatch.mjs', 'agent-type']],
-    ['PostToolUse', 'Write|Edit', ['plan-write.mjs', 'scope-words-guard.mjs']],
+    // the two scripts, once for a Write and once for an Edit of a .md file in a folder under a `plan` folder (the handler's `if`)
+    ['PostToolUse', 'Write|Edit', ['plan-write.mjs if Write(//**/plan/*/*.md)', 'scope-words-guard.mjs if Write(//**/plan/*/*.md)',
+      'plan-write.mjs if Edit(//**/plan/*/*.md)', 'scope-words-guard.mjs if Edit(//**/plan/*/*.md)']],
     ['PostToolUse', '(none)', ['timer']],
     ['PostToolUseFailure', '(none)', ['timer']],
-    ['SubagentStart', '(none)', ['called-files.mjs']],
-    ['SubagentStart', '(none)', ['timer-start']],
+    ['SubagentStart', '^agent-swarm:agent-swarm-', ['called-files.mjs']], // the matcher: the seven agent types of the plugin
+    ['SubagentStart', '^agent-swarm:agent-swarm-', ['timer-start']],
     ['SubagentStop', '(none)', ['timer-stop']],
   ];
   const actual = new Map(); // `<event>|<matcher>` -> the handlers' arguments, in file order
@@ -904,10 +906,11 @@ test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handle
       for (const handler of group.hooks) {
         const m = /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/agent-swarm\/scripts\/cc-hook\.mjs" (\S+)$/.exec(handler.command);
         assert.ok(m, `${key}: the command ${JSON.stringify(handler.command)}`);
-        assert.deepEqual(Object.keys(handler).sort(), ['command', 'timeout', 'type'], `${key} ${m[1]}: keys of the handler`);
+        const withIf = key === 'PostToolUse|Write|Edit'; // the only group whose handlers carry an `if`
+        assert.deepEqual(Object.keys(handler).sort(), withIf ? ['command', 'if', 'timeout', 'type'] : ['command', 'timeout', 'type'], `${key} ${m[1]}: keys of the handler`);
         assert.equal(handler.type, 'command', `${key} ${m[1]}: type`);
         assert.equal(handler.timeout, 20, `${key} ${m[1]}: timeout`);
-        actual.set(key, [...(actual.get(key) ?? []), m[1]]);
+        actual.set(key, [...(actual.get(key) ?? []), withIf ? `${m[1]} if ${handler.if}` : m[1]]);
       }
     }
   }

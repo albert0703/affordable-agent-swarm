@@ -3,6 +3,7 @@ name: agent-swarm-lead
 description: 'A lead for one piece whose parts cannot be named before reading: it reads, cuts its piece, runs its own agents, checks what they return and sends its caller one RETURN.'
 model: opus
 effort: xhigh
+background: true
 skills: [agent-swarm:agent-swarm]
 ---
 # A called session

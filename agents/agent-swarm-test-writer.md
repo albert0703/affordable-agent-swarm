@@ -3,6 +3,7 @@ name: agent-swarm-test-writer
 description: 'A test writer for a piece whose behaviour changes: it writes the tests from the spec, without opening the code they check.'
 model: sonnet
 effort: xhigh
+background: true
 ---
 # A called session
 

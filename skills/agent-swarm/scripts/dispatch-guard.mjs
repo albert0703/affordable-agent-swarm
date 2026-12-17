@@ -35,14 +35,9 @@
 //
 // A payload with `harness: 'claude-code'` is checked by these rules alone, in this order, and the first refusal is the one
 // given: its prompt has a `Piece:` line (R4, worded for an `Agent` call); `tool_input.subagent_type` is one of the seven
-// `agent-swarm:agent-swarm-<type>`; the call is not set to the foreground: `String(run_in_background) === 'false'` (the
-// value `false` or the text "false", as a value can arrive as text) is refused, for a main session's call and a called
-// agent's alike; a missing value, `true` and any other value pass. Why: in the terminal Claude Code starts agents in the
-// background by default (2.1.198), and an Agent tool that does not list `run_in_background` cannot send it, so a call that
-// had to carry `true` could not start. Where it stops: in `claude -p`, the SDK, the desktop app and VS Code an agent's own
-// Agent call without the value runs in the foreground since 2.1.302: the caller waits for it, and the timer takes main for
-// the caller. Accepted: the work is done, where the refusal stopped it. R2, R3 and R5 do not apply: no provider, model or
-// effort is checked, no settings file is read, and settings.mjs is not loaded.
+// `agent-swarm:agent-swarm-<type>`. `run_in_background` is not read: a missing value, `true`, `false` and any other value
+// pass. R2, R3 and R5 do not apply: no provider, model or effort is checked, no settings file is read, and settings.mjs is
+// not loaded.
 // Output: Claude Code's JSON decision on stdout, exit 0 (https://code.claude.com/docs/en/hooks, "JSON output");
 // exit 2 does not block through Windows PowerShell 5.1.
 import { readFileSync } from 'node:fs';
@@ -62,8 +57,6 @@ const TEMPLATE = 'agent-swarm: designer | lead | investigator | implementer | te
 // A Claude Code prompt has no `agent-swarm:` line: `subagent_type` names the type.
 const CC_TEMPLATE = TEMPLATE.slice(TEMPLATE.indexOf('\n') + 1);
 const CC_TYPE = /^agent-swarm:agent-swarm-(lead|designer|investigator|implementer|test-writer|reviewer|helper)$/;
-const CC_BACKGROUND = 'an Agent call runs in the background: set run_in_background to true. The agent\'s messages come '
-  + 'back to you; while you wait for them, end your turn.';
 // The first line with text of a DSH prompt: `agent-swarm: <type>`. The type words and the end of the word are those of
 // typeOfPrompt in cc-hook.mjs and of called-files.mjs, which read the same line; `trial` after the colon is not read here.
 const PROMPT_TYPE = /^\s*agent-swarm\s*:\s*(lead|designer|investigator|implementer|test[ _-]?writer|reviewer|helper)(?![\p{L}\p{N}_-])/iu;
@@ -105,7 +98,6 @@ if (input.harness === 'claude-code') {
       + '(designer, lead, investigator, implementer, test-writer, reviewer, helper) and in the skill\'s form:\n'
       + CC_TEMPLATE);
   }
-  if (String(call.run_in_background) === 'false') deny(CC_BACKGROUND);
   process.exit(0);
 }
 

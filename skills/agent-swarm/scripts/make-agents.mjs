@@ -6,11 +6,12 @@
 //                                   would write; else exit 1 and one line on stderr per file that is missing or differs.
 // A file is a frontmatter and a body. The frontmatter: name; description (the type and its job, held in DESCRIPTIONS below);
 // model and effort, which are the type's defaults in settings.mjs's DEFAULTS (the file holds no value a user set: a user's value
-// reaches a call by the plugin's agent-type hook, so a change of his writes no agent file again); and, for a lead and a designer,
-// skills: [agent-swarm:agent-swarm]. The body is the system prompt of the agent: references/called.md, one blank line, and
-// references/<type>.md, each whole with its own heading. The two files are read as they are, so the body holds the type's rules
-// and no line that tells the agent to fetch them. Two rewrites apply to the two texts: the skill's folder of the PC the script
-// runs on, with the rest of its path, and ${CLAUDE_SKILL_DIR}, become ${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm (forward slashes).
+// reaches a call by the plugin's agent-type hook, so a change of his writes no agent file again); `background: true`, the same
+// line in each file, after the effort line; and, for a lead and a designer, skills: [agent-swarm:agent-swarm]. The body is the
+// system prompt of the agent: references/called.md, one blank line, and references/<type>.md, each whole with its own heading.
+// The two files are read as they are, so the body holds the type's rules and no line that tells the agent to fetch them. Two
+// rewrites apply to the two texts: the skill's folder of the PC the script runs on, with the rest of its path, and
+// ${CLAUDE_SKILL_DIR}, become ${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm (forward slashes).
 // The script stops with exit code 1 and writes no file when a reference file is missing or empty, when settings.mjs holds no
 // default for a type, or when a body still holds the skill's folder or a drive path after the rewrite. The text holds no path of
 // the PC the script runs on, uses "\n" for line ends, and is the same in any folder of the repository.
@@ -74,6 +75,7 @@ function fileText(type) {
     `description: '${DESCRIPTIONS[type].replace(/'/g, "''")}'`,
     `model: ${model}`,
     `effort: ${effort}`,
+    'background: true',
     ...(PRELOADED.includes(type) ? [`skills: [${SKILL}:${SKILL}]`] : []),
     '---',
     body(type),
