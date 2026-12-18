@@ -9,6 +9,11 @@
         { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" called-files.mjs", "timeout": 20 }
       ] }
     ],
+    "PreCompact": [
+      { "hooks": [
+        { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" summary", "timeout": 20 }
+      ] }
+    ],
     "UserPromptSubmit": [
       { "hooks": [
         { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/skills/agent-swarm/scripts/cc-hook.mjs\" plan-file.mjs", "timeout": 20 }

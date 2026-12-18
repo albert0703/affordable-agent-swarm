@@ -12,6 +12,8 @@
 //          test sets (or ends itself by a signal).
 //   A1-A8  `agent-type` (A3n, A4 and A5, which held the reading of the prompt's first line, are out: row TI), M0-M2 `map` (M0: the file claude-code.md is out).
 //   Row HD (the hooks design "Cut into pieces", the settings design "The cut"), at the end of the file: W1-W3 the field `harness` that `translate` no longer writes, the error line and hooks.json;
+//   SU1 `summary` (the PreCompact row; SPEC-1.md of the compaction step, bar B1), W2, W3, R2, R3, D1, D3 and D6 hold its row, its argument and the
+//   CC_PROMPT_LOST that `reload` gives a called agent when no log message can be given back (the log's cases are in cc-reload-plan.test.mjs);
 //   T1-T7 the timer's arguments; B1-B16 `agent-type`'s model, effort, additionalContext, deny and caller line; N1-N3 `moments`; R1-R4, RE1 `reload`;
 //   M3-M8 `map`'s problems; D1 foreign names in the prints.
 //   Rows HG and TI (the hooks design «After the six pieces», parts "Lines above that a ruling replaces" and "The timer's minutes in the start texts
@@ -727,6 +729,11 @@ const SPEC = Object.freeze({
   CC_RELOAD: "agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan> and, beside it, <specs>. Where the summary above differs from them, they hold.", // the spec of the texts after a compaction, text 1
   CC_RELOAD_NO_SPEC: "agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan>; no spec stands beside it. Where the summary above differs from them, they hold.", // the same spec, text 1 with no spec file beside the plan
   CC_RELOAD_AGENT: "agent-swarm: this compaction dropped the text of the skill agent-swarm that your agent file loaded at your start. Load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.", // the hooks design
+  // <<<SPEC1-TEXTS (written by a script from texts.json beside SPEC-1.md; SPEC-1.md of the compaction step; the lines between the markers are the script's)
+  CC_SUMMARY: "Do not carry rules into this summary. CLAUDE.md, the memory index, the skill text and the hook texts are loaded again in full after this compaction, and the plan and the specs stay on disk. A copy of a rule here would be a second, shorter version of it. So, in all sections of the summary:\n- Write no list of rules, constraints, standing constraints or preferences, and no line that restates, shortens or explains a rule of CLAUDE.md, the memory index, a skill, a hook text, the plan or a spec.\n- Do not copy the plan or the specs. When the session has a filled-in plan, the session reads the plan and its specs again after this compaction, and they win over the summary. So sections 1 to 5 and 7 to 9 leave out what those files hold: the request, a requirement, a method, a bar, an open item, a piece and its state, a list item of a RETURN, the result of a check. Section 1 gives the paths of the plan and the specs, once, and says that they hold the rest. These sections then hold what the files do not: a result, a decision or a state that came after the last write of its file, with the name of the file it has to go into; a proposal or a question made in chat and not answered; an act in progress. A report, a diff, a table of numbers or a run's output that stands in a file is given by its path and what it answers, without its content. A fact is written in one section, not in two.\n- Section 6 (All user messages) is not a full list. The plan and the specs hold the user's requests, as words or as a [seq]. List there a message that the plan and the specs do not hold and that open work still depends on: an answer, a rejection, or a limit that is not written into them yet. Give it as the user's own words, uncut; that is also how a constraint typed in chat is preserved, and it is not turned into a rule. Leave out go-aheads and questions that were answered. When no message is left, write \"none\". When the session has no filled-in plan, list all user messages, word for word.\n- What the session chose itself (a flag, a workaround, an order of work) is written as what was done and why, not as something to keep doing.\n- When an earlier summary in this conversation holds such a list, leave the list out.",
+  CC_SUMMARY_AGENT: "You are an agent that another session called. After this compaction, CLAUDE.md, the memory index and the prompt the calling session sent you are put back word for word, and your agent file was not part of what is compacted. A copy here would be a second, shorter version of them. So, in all sections of the summary:\n- Write no list of rules, constraints, standing constraints or preferences, and no line that restates, shortens or explains a rule of CLAUDE.md, the memory index, a skill, a hook text or your agent file.\n- Do not copy, restate or shorten the prompt: its task, context, acceptance, return form and limits come back with it. Section 1 says that the prompt is put back after this compaction, and no more about it.\n- A plan or a spec that the prompt names belongs to the calling session. Do not write that it has to be read again, or that it holds the rest of your work. A plan is yours when your start text gives it on a line that begins \"Your plan:\". Then section 1 gives its path as the plan to read again, and the summary leaves out what that plan and its specs hold.\n- Section 6 (All user messages): the messages the calling session sent after the prompt are not put back. Copy word for word, uncut, each one that is still open: an answer, a changed task, a finding, a limit. When it stands in an earlier summary, copy it from there. Leave out the ones that are dealt with. When no message is left, write \"none\".\n- The other sections hold your work: which items are done and which are not, what you found with its source, the files you wrote with their paths, the act in progress, the next step. A report, a diff, a table of numbers or a run's output that stands in a file is given by its path and what it answers, without its content. A fact is written in one section, not in two.\n- What you chose yourself (a flag, a workaround, an order of work) is written as what was done and why, not as something to keep doing.\n- When an earlier summary in this conversation holds a list of rules or a copy of the prompt, leave it out.",
+  CC_PROMPT_LOST: "agent-swarm: this compaction dropped the prompt the calling session sent you, and it could not be put back. Before your next act, read it: it is the first user message in <log>. When that log holds no such message, ask the calling session for the prompt.",
+  // SPEC1-TEXTS>>>
   CC_MOMENTS: "Who does the work. You will want to do the work yourself, and your context runs out: what you read and run stays in it until a compaction drops it. The skill agent-swarm (the Skill tool, agent-swarm:agent-swarm) decides what goes to an agent and how. Load it at these moments, and before your next call write the plan by its sections 1 to 6:\n\n- At the start of a task (a change, a question, a search, an audit, a review), you cannot list the tool calls that finish it. When you can, list them in the todo list.\n- Work you kept needs a call you did not list.\n- A search or a listing returns items that each need reading, a judgment or an edit.\n- Code is to be written beyond a few edits in files you already have open.\n- An approach must trade off two or more of: API contract, storage, failure handling, concurrency, security.\n- A result your checks cannot prove, where a wrong one is costly or hard to undo.\n\n\"I can do it\" and \"it fits my context\" do not skip a moment.", // the hooks design
   MARKS_TEXT: "The timer's check comes at <think> minutes of an agent's run, and its close at <close> minutes. The user changes the two with the settings check_minutes and close_minutes (TUNING.md). The newest line of this kind is the one that holds.", // the hooks design (the span between the backticks, copied by the test writer's extract script)
   MODEL_LINE: "agent-swarm settings: this <type> agent runs on <set model>, the user's setting <key>, not on <named model> as the call named.", // the hooks design
@@ -741,6 +748,12 @@ const SPEC = Object.freeze({
   EFFORT_WHAT: "lead_effort = \"huge\" is not low, medium, high, xhigh or max", // the settings design
 });
 const callerLine = (id) => SPEC.CALLER_LINE.replace('<caller>', id);
+/** The log of the called agent of a payload: `<transcript_path without .jsonl>\subagents\agent-<agent_id>.jsonl` (SPEC-1.md M5). The trial payloads name a path of no machine, so no log is there. */
+const logOf = (payload) => join(payload.transcript_path.replace(/\.jsonl$/, ''), 'subagents', `agent-${payload.agent_id}.jsonl`);
+/** CC_PROMPT_LOST with the log's path of `payload`: what `reload` gives a called agent when it has no prompt to give back (SPEC-1.md M4). */
+const lostText = (payload) => SPEC.CC_PROMPT_LOST.replace('<log>', () => logOf(payload));
+/** `text` (a print, or its JSON line when `json`) with the log's path taken out: the path holds the word `subagents`, which `foreignHits` counts as a foreign name. */
+const withoutLog = (text, payload, json = false) => text.split(json ? JSON.stringify(logOf(payload)).slice(1, -1) : logOf(payload)).join('<log>');
 // The filled line of row HG (the hooks design) and the text of `moments` (:736: CC_MOMENTS, `\n\n`, the filled line). The minutes a case
 // sets are its own inputs; the defaults are the reader's DEFAULTS, so no mark is a figure of this file's own.
 const marksLine = (check, close) => SPEC.MARKS_TEXT.replace('<think>', String(check)).replace('<close>', String(close));
@@ -907,21 +920,22 @@ test('W1 translate: the payload each of the six hook scripts gets has no harness
   }));
 });
 
-test('W2 the error line of an unknown argument names each of the 13 arguments as a word of its own: the 8 of today and the 5 new ones', async () => {
+test('W2 the error line of an unknown argument names each of the 14 arguments as a word of its own: the 8 of today, the 5 new ones and summary (SPEC-1.md M1; the spec is silent on the line, this is the rule of the test)', async () => {
   const r = await front('nothing', cc('t1-session-start'));
   assertError(r, 'argument nothing');
   const words = new Set((r.stderr.match(/[A-Za-z0-9._-]+/g) ?? []).map((word) => word.replace(/[.-]+$/, '')));
-  for (const name of [...HOOKS, 'agent-type', 'map', 'timer', 'timer-start', 'timer-stop', 'moments', 'reload']) {
+  for (const name of [...HOOKS, 'agent-type', 'map', 'timer', 'timer-start', 'timer-stop', 'moments', 'reload', 'summary']) {
     assert.ok(words.has(name), `${name} is not in the error line ${JSON.stringify(r.stderr)}`);
   }
 });
 
-test('W3 hooks.json: the rows are those of shared part 3 (event, matcher, handler arguments in order, timeout 20), and no row runs on after its event (no async, no asyncRewake)', async () => {
+test('W3 hooks.json: the rows are those of shared part 3 and of SPEC-1.md M1, the PreCompact row (event, matcher, handler arguments in order, timeout 20), and no row runs on after its event (no async, no asyncRewake)', async () => {
   const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8'));
   assert.deepEqual(Object.keys(hooks), ['hooks'], 'top-level keys');
   const expectedRows = [
     ['SessionStart', '(none)', ['map']],
     ['SessionStart', 'compact', ['reload', 'called-files.mjs']],
+    ['PreCompact', '(none)', ['summary']], // SPEC-1.md M1: one group, no matcher (a matcher "" is no (none)), one command, type command, timeout 20
     ['UserPromptSubmit', '(none)', ['plan-file.mjs']], // the parent's change of shared part 3 (row HE): called-files.mjs leaves this group
     ['PreToolUse', 'Agent', ['dispatch-guard.mjs', 'plan-dispatch.mjs', 'agent-type']],
     // the two scripts, once for a Write and once for an Edit of a .md file in a folder under a `plan` folder (the handler's `if`)
@@ -1268,6 +1282,34 @@ test('N6 moments: a problem value (close_minutes ten) gives the three defaults, 
   assert.deepEqual(jsonOut(await run('moments', sessionStart(), { config: file, options: { check_minutes: '10', close_minutes: '20' } }), 'the option and the file'), startOut(momentsText(10, 20)));
 });
 
+// ============================== SU1: summary =====================================================================================
+// SPEC-1.md M2: on a PreCompact payload the output is plain text, CC_SUMMARY_AGENT for a payload with a non-empty agent_id whose agent_type is not
+// fork, CC_SUMMARY for the rest; on another event no byte. One run per row, all at the same time.
+const preCompact = (extra = {}) => {
+  const { session_id, transcript_path, cwd } = cc('t1-session-start');
+  return { session_id, transcript_path, cwd, hook_event_name: 'PreCompact', trigger: 'auto', custom_instructions: null, ...extra };
+};
+
+test('SU1 summary: a PreCompact payload prints CC_SUMMARY_AGENT as plain text for an agent_id of each of the seven types and of another type, CC_SUMMARY for main (manual and auto), for a fork and for an empty agent_id; the payload of another event gets no byte, also from an agent', async () => {
+  const agent = (agentType) => preCompact({ agent_id: AGENT, agent_type: agentType });
+  const rows = [
+    ['main, manual, nothing typed', preCompact({ trigger: 'manual', custom_instructions: '' }), SPEC.CC_SUMMARY],
+    ['main, auto', preCompact(), SPEC.CC_SUMMARY],
+    ...TYPES.map((type) => [`an agent of type ${type}`, agent(`agent-swarm:agent-swarm-${type}`), SPEC.CC_SUMMARY_AGENT]),
+    ['an agent of another type', agent('pr-review-toolkit:code-reviewer'), SPEC.CC_SUMMARY_AGENT],
+    ['a fork', agent('fork'), SPEC.CC_SUMMARY],
+    ['an empty agent_id', preCompact({ agent_id: '', agent_type: 'agent-swarm:agent-swarm-lead' }), SPEC.CC_SUMMARY],
+    ['SessionStart (compact) of main', sessionStart(), ''],
+    ['SessionStart (compact) of an agent', agentSessionStart('lead'), ''],
+    ['PreToolUse of an Agent call', cc('r1-agent-pre'), ''],
+  ];
+  await Promise.all(rows.map(async ([label, payload, want]) => {
+    const r = await run('summary', payload);
+    assert.equal(r.status, 0, `${label}: exit ${r.status}: ${r.stderr}`);
+    assert.equal(r.stdout, want, `${label}: stdout`);
+  }));
+});
+
 // ============================== R1-R4: reload (the stand-in answers readParent) =================================================
 
 const reloadRun = (payload, parent) => timerRun('reload', payload, { config: { readParent: { answer: parent } } });
@@ -1283,7 +1325,7 @@ test('R1 reload: a SessionStart payload with no agent_id, whose session has a pl
   assert.deepEqual(foreignHits(SPEC.CC_RELOAD_NO_SPEC), [], 'foreign names in CC_RELOAD_NO_SPEC');
 });
 
-test('R2 reload: a lead and a designer get CC_RELOAD_AGENT, and after it the caller line of the agent id that readParent gives; with main or null, CC_RELOAD_AGENT alone', async () => {
+test('R2 reload: a lead and a designer whose log is not there get CC_RELOAD_AGENT, CC_PROMPT_LOST with the log\'s path and the caller line of the agent id that readParent gives, joined by one newline each; with main or null, the first two alone', async () => {
   for (const type of leadLike) {
     const payload = agentSessionStart(type);
     const r = await reloadRun(payload, PARENT);
@@ -1291,24 +1333,22 @@ test('R2 reload: a lead and a designer get CC_RELOAD_AGENT, and after it the cal
     assert.deepEqual(Object.keys(out), ['hookSpecificOutput'], type);
     assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart', type);
     const context = out.hookSpecificOutput.additionalContext;
-    const line = callerLine(PARENT);
-    assert.ok(context.startsWith(SPEC.CC_RELOAD_AGENT), `${type}: starts with CC_RELOAD_AGENT`);
-    assert.ok(context.endsWith(line), `${type}: ends with the caller line, got ${JSON.stringify(context.slice(-60))}`);
-    assert.equal(context.slice(SPEC.CC_RELOAD_AGENT.length, context.length - line.length).trim(), '', `${type}: only blanks between the two texts`);
+    assert.equal(context, [SPEC.CC_RELOAD_AGENT, lostText(payload), callerLine(PARENT)].join('\n'), `${type}: the three texts`);
     const call = callOf(r, 'readParent');
     assert.ok(call, `${type}: readParent was not called`);
     assert.deepEqual(call.payload, payload, `${type}: readParent gets the payload as Claude Code gave it`);
     assert.equal(call.plugin_data, r.data, `${type}: readParent gets env.CLAUDE_PLUGIN_DATA`);
-    assert.deepEqual(foreignHits(context), [], `${type}: foreign names`);
-    for (const parent of ['main', null]) assert.deepEqual(jsonOut(await reloadRun(payload, parent), `${type}, parent ${parent}`), startOut(SPEC.CC_RELOAD_AGENT), `${type}, parent ${parent}`);
+    assert.deepEqual(foreignHits(withoutLog(context, payload)), [], `${type}: foreign names`);
+    for (const parent of ['main', null]) assert.deepEqual(jsonOut(await reloadRun(payload, parent), `${type}, parent ${parent}`), startOut(`${SPEC.CC_RELOAD_AGENT}\n${lostText(payload)}`), `${type}, parent ${parent}`);
   }
   assert.deepEqual(foreignHits(SPEC.CC_RELOAD_AGENT), [], 'foreign names in CC_RELOAD_AGENT');
 });
 
-test('R3 reload: each of the other five types gets the caller line of the agent id that readParent gives, alone; with main or null, no byte', async () => {
+test('R3 reload: each of the other five types whose log is not there gets CC_PROMPT_LOST with the log\'s path and the caller line of the agent id that readParent gives, one newline between; with main or null, CC_PROMPT_LOST alone', async () => {
   await Promise.all(otherFive.map(async (type) => {
-    assert.deepEqual(jsonOut(await reloadRun(agentSessionStart(type), PARENT), `${type}, parent ${PARENT}`), startOut(callerLine(PARENT)), type);
-    for (const parent of ['main', null]) assertNoByte(await reloadRun(agentSessionStart(type), parent), `${type}, parent ${parent}`);
+    const payload = agentSessionStart(type);
+    assert.deepEqual(jsonOut(await reloadRun(payload, PARENT), `${type}, parent ${PARENT}`), startOut(`${lostText(payload)}\n${callerLine(PARENT)}`), type);
+    for (const parent of ['main', null]) assert.deepEqual(jsonOut(await reloadRun(payload, parent), `${type}, parent ${parent}`), startOut(lostText(payload)), `${type}, parent ${parent}`);
   }));
 });
 
@@ -1361,21 +1401,23 @@ test('M8 map: with no plugin id in settings.json the fix of the line is /plugin 
 
 // ============================== D1: foreign names in what the arguments print ========================================================
 
-test('D1 foreignHits gives [] on each print of moments (with the filled line, marks set or not), reload and agent-type for a Claude Code payload, and on the systemMessage of map (map has no other text)', async () => {
+test('D1 foreignHits gives [] on each print of moments (with the filled line, marks set or not), reload (the log\'s path of a called agent taken out: it holds the word subagents) and agent-type for a Claude Code payload, and on the systemMessage of map (map has no other text)', async () => {
   const options = { lead_model: 'sonnet', lead_effort: 'medium' };
+  const [lead, reviewer] = [agentSessionStart('lead'), agentSessionStart('reviewer')];
   const prints = await Promise.all([
     ['moments, main', now.run('moments', sessionStart())],
     ['moments, main, marks set (10 and 20)', now.run('moments', sessionStart(), { options: { check_minutes: '10', close_minutes: '20' } })],
     ['moments, main, a fraction', now.run('moments', sessionStart(), { options: { check_minutes: '0.5' } })],
     ['reload, main', now.run('reload', mainWithPlan().payload)],
-    ['reload, a lead with a caller', now.reloadRun(agentSessionStart('lead'), PARENT)],
-    ['reload, a reviewer with a caller', now.reloadRun(agentSessionStart('reviewer'), PARENT)],
+    ['reload, a lead with a caller', now.reloadRun(lead, PARENT), lead],
+    ['reload, a reviewer with a caller', now.reloadRun(reviewer, PARENT), reviewer],
     ['agent-type, both lines, an agent\'s call', now.run('agent-type', typed('lead', { model: 'opus', effort: 'high' }, BY_AGENT), { options })],
     ['agent-type, a deny', now.run('agent-type', typed('lead'), { options: { lead_model: 'gpt-4' }, config: ENABLED_X })],
-  ].map(async ([label, pending]) => [label, await pending]));
-  for (const [label, r] of prints) {
+  ].map(async ([label, pending, payload]) => [label, await pending, payload]));
+  for (const [label, r, payload] of prints) {
     jsonOut(r, label); // exit 0 and one line of JSON: the print exists
-    assert.deepEqual(foreignHits(r.stdout), [], label);
+    if (payload) assert.ok(r.stdout.includes(JSON.stringify(logOf(payload)).slice(1, -1)), `${label}: the print names the log (the fixture of the lookup below)`);
+    assert.deepEqual(foreignHits(payload ? withoutLog(r.stdout, payload, true) : r.stdout), [], label);
   }
   const map = jsonOut(await run('map', sessionStart({ source: 'startup' }), { options: { lead_model: 'gpt-4', close_minutes: 'ten' }, config: ENABLED_X }), 'map');
   assert.equal(typeof map.systemMessage, 'string', 'map: the systemMessage');
@@ -1440,10 +1482,10 @@ test('D2 agent-type: a type whose model and effort are both wrong is denied once
   assert.deepEqual(jsonOut(await sealedRun('map', sessionStart({ source: 'startup' }), { options, config: ENABLED_X }), 'map'), { systemMessage: reason }, 'map: the same two lines');
 });
 
-test('D3 reload: a lead and a designer get CC_RELOAD_AGENT, one newline and the caller line of their caller as one additionalContext, with the caller from a stand-in readParent and from the .parent file of the real cc-timer.mjs', async () => {
+test('D3 reload: a lead and a designer whose log is not there get CC_RELOAD_AGENT, CC_PROMPT_LOST with the log\'s path and the caller line of their caller, one newline between each, as one additionalContext, with the caller from a stand-in readParent and from the .parent file of the real cc-timer.mjs', async () => {
   for (const type of leadLike) {
     const payload = agentSessionStart(type);
-    const want = startOut(`${SPEC.CC_RELOAD_AGENT}\n${callerLine(PARENT)}`);
+    const want = startOut(`${SPEC.CC_RELOAD_AGENT}\n${lostText(payload)}\n${callerLine(PARENT)}`);
     assert.deepEqual(jsonOut(await sealedTimerRun('reload', payload, { config: { readParent: { answer: PARENT } } }), `${type}, a stand-in readParent`), want, `${type}: a stand-in readParent`);
     const data = join(tempRoot('cc-hook-data-'), 'plugin-data');
     writeRecord(data, payload.session_id, AGENT, { type: payload.agent_type, parent: PARENT, runStart: new Date(Date.now() - 60000).toISOString() });
@@ -1493,17 +1535,21 @@ test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the fro
   }));
 });
 
-test('D6 moments and reload end with exit code 0 and no stdout on an error: a stdin that is no JSON object, a texts module that does not load, and (reload, a lead) a readParent that throws; the payload with no fault prints', async () => {
+test('D6 moments, reload and summary end with exit code 0 and no stdout on an error: a stdin that is no JSON object, a texts module that does not load (summary: a line on stderr), and (reload, a lead) a readParent that throws; the payload with no fault prints', async () => {
   const copy = copyFront(null);
   const broken = copyFront('hook-texts.mjs');
   const brokenPlan = copyFront('plan-lib.mjs');
   const nonObjects = ['not json {', '', '   \n', '{"session_id":', '[]', '[{"session_id":"a"}]', 'null', '42', '"text"', 'true'];
   const main = mainWithPlan().payload; // `reload` of main prints only for a session with a plan
-  await Promise.all(['moments', 'reload'].map(async (arg) => {
-    assert.notEqual((await sealedRun(arg, main)).stdout, '', `${arg}: control, a SessionStart of main`);
+  const payloadOf = { moments: main, reload: main, summary: preCompact() }; // `summary` prints for a PreCompact payload
+  await Promise.all(['moments', 'reload', 'summary'].map(async (arg) => {
+    const payload = payloadOf[arg];
+    assert.notEqual((await sealedRun(arg, payload)).stdout, '', `${arg}: control, the payload of its event`);
     await Promise.all(nonObjects.map(async (text) => assertNoByte(await sealedRun(arg, text), `${arg}, stdin ${JSON.stringify(text)}`)));
-    assert.notEqual((await node(copy, [arg], asInput(main), sealedEnv(), dirname(copy))).stdout, '', `${arg}: control, a copy of the scripts folder as it is`);
-    assertNoByte(await node(broken, [arg], asInput(main), sealedEnv(), dirname(broken)), `${arg}, hook-texts.mjs does not parse`);
+    assert.notEqual((await node(copy, [arg], asInput(payload), sealedEnv(), dirname(copy))).stdout, '', `${arg}: control, a copy of the scripts folder as it is`);
+    const parseFault = await node(broken, [arg], asInput(payload), sealedEnv(), dirname(broken));
+    assertNoByte(parseFault, `${arg}, hook-texts.mjs does not parse`);
+    if (arg === 'summary') assert.notEqual(parseFault.stderr.trim(), '', 'summary, hook-texts.mjs does not parse: the line on stderr (SPEC-1.md M6)');
   }));
   assertNoByte(await node(brokenPlan, ['reload'], asInput(main), sealedEnv(), dirname(brokenPlan)), 'reload, plan-lib.mjs does not parse');
   assert.notEqual((await node(brokenPlan, ['moments'], asInput(main), sealedEnv(), dirname(brokenPlan))).stdout, '', 'control: moments does not read plan-lib.mjs');

@@ -12,6 +12,10 @@
 //    span between the backticks of that line, copied by a script (the test writer's extract script), not typed (SHA-256 of
 //    the hooks design starts BF19225A). Seven of the 14 keys of «Shared part 1» are left.
 //
+//  - `CC_SUMMARY`, `CC_SUMMARY_AGENT`, `CC_PROMPT_BACK` and `CC_PROMPT_LOST` are the four texts of SPEC-1.md of the compaction step
+//    (bars B1 to B3), written into the block below by a script from its texts.json, not typed. `CC_PROMPT_LOST` holds
+//    `<log>`, and `fill` has `log` as its ninth key.
+//
 // How it runs: plain node. `HOOK_TEXTS_PATH` (env) points the file at another copy of the module (a copy with one text changed, to
 // see that a test fails). The module is loaded inside each test, so a missing module fails each test by its own name.
 // Run: node --test scripts\tests\hook-texts.test.mjs
@@ -40,6 +44,12 @@ const MARKS_TEXT = `The timer's check comes at <think> minutes of an agent's run
 const CC_RELOAD = `agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan> and, beside it, <specs>. Where the summary above differs from them, they hold.`;
 const CC_RELOAD_NO_SPEC = `agent-swarm: this compaction did not put your plan and its specs back. Before your next act, read <plan>; no spec stands beside it. Where the summary above differs from them, they hold.`;
 const CC_RELOAD_AGENT = `agent-swarm: this compaction dropped the text of the skill agent-swarm that your agent file loaded at your start. Load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.`;
+// <<<SPEC1-TEXTS (written by a script from texts.json beside SPEC-1.md; the block between the markers is the script's)
+const CC_SUMMARY = "Do not carry rules into this summary. CLAUDE.md, the memory index, the skill text and the hook texts are loaded again in full after this compaction, and the plan and the specs stay on disk. A copy of a rule here would be a second, shorter version of it. So, in all sections of the summary:\n- Write no list of rules, constraints, standing constraints or preferences, and no line that restates, shortens or explains a rule of CLAUDE.md, the memory index, a skill, a hook text, the plan or a spec.\n- Do not copy the plan or the specs. When the session has a filled-in plan, the session reads the plan and its specs again after this compaction, and they win over the summary. So sections 1 to 5 and 7 to 9 leave out what those files hold: the request, a requirement, a method, a bar, an open item, a piece and its state, a list item of a RETURN, the result of a check. Section 1 gives the paths of the plan and the specs, once, and says that they hold the rest. These sections then hold what the files do not: a result, a decision or a state that came after the last write of its file, with the name of the file it has to go into; a proposal or a question made in chat and not answered; an act in progress. A report, a diff, a table of numbers or a run's output that stands in a file is given by its path and what it answers, without its content. A fact is written in one section, not in two.\n- Section 6 (All user messages) is not a full list. The plan and the specs hold the user's requests, as words or as a [seq]. List there a message that the plan and the specs do not hold and that open work still depends on: an answer, a rejection, or a limit that is not written into them yet. Give it as the user's own words, uncut; that is also how a constraint typed in chat is preserved, and it is not turned into a rule. Leave out go-aheads and questions that were answered. When no message is left, write \"none\". When the session has no filled-in plan, list all user messages, word for word.\n- What the session chose itself (a flag, a workaround, an order of work) is written as what was done and why, not as something to keep doing.\n- When an earlier summary in this conversation holds such a list, leave the list out.";
+const CC_SUMMARY_AGENT = "You are an agent that another session called. After this compaction, CLAUDE.md, the memory index and the prompt the calling session sent you are put back word for word, and your agent file was not part of what is compacted. A copy here would be a second, shorter version of them. So, in all sections of the summary:\n- Write no list of rules, constraints, standing constraints or preferences, and no line that restates, shortens or explains a rule of CLAUDE.md, the memory index, a skill, a hook text or your agent file.\n- Do not copy, restate or shorten the prompt: its task, context, acceptance, return form and limits come back with it. Section 1 says that the prompt is put back after this compaction, and no more about it.\n- A plan or a spec that the prompt names belongs to the calling session. Do not write that it has to be read again, or that it holds the rest of your work. A plan is yours when your start text gives it on a line that begins \"Your plan:\". Then section 1 gives its path as the plan to read again, and the summary leaves out what that plan and its specs hold.\n- Section 6 (All user messages): the messages the calling session sent after the prompt are not put back. Copy word for word, uncut, each one that is still open: an answer, a changed task, a finding, a limit. When it stands in an earlier summary, copy it from there. Leave out the ones that are dealt with. When no message is left, write \"none\".\n- The other sections hold your work: which items are done and which are not, what you found with its source, the files you wrote with their paths, the act in progress, the next step. A report, a diff, a table of numbers or a run's output that stands in a file is given by its path and what it answers, without its content. A fact is written in one section, not in two.\n- What you chose yourself (a flag, a workaround, an order of work) is written as what was done and why, not as something to keep doing.\n- When an earlier summary in this conversation holds a list of rules or a copy of the prompt, leave it out.";
+const CC_PROMPT_BACK = "agent-swarm: the prompt the calling session sent you, put back word for word after this compaction. Your summary says what of it is done and holds the later messages that are still open.";
+const CC_PROMPT_LOST = "agent-swarm: this compaction dropped the prompt the calling session sent you, and it could not be put back. Before your next act, read it: it is the first user message in <log>. When that log holds no such message, ask the calling session for the prompt.";
+// SPEC1-TEXTS>>>
 const CC_MOMENTS = [
   "Who does the work. You will want to do the work yourself, and your context runs out: what you read and run stays in it until a compaction drops it. The skill agent-swarm (the Skill tool, agent-swarm:agent-swarm) decides what goes to an agent and how. Load it at these moments, and before your next call write the plan by its sections 1 to 6:",
   "",
@@ -57,17 +67,19 @@ const CLAUDE_CODE_WORDS = {
   THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CLOSE_TEXT_MAIN, CALLER_LINE, STOP_SEND_TEXT, STOPPED_TEXT, MARKS_TEXT,
 };
 const CLAUDE_CODE_KEYS = ['THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CLOSE_TEXT_MAIN', 'CALLER_LINE', 'STOP_SEND_TEXT', 'STOPPED_TEXT', 'MARKS_TEXT'];
-const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT', 'CLAUDE_CODE', 'MIN', 'fill', 'fmtMin'];
+const SPEC1_NAMES = ['CC_SUMMARY', 'CC_SUMMARY_AGENT', 'CC_PROMPT_BACK', 'CC_PROMPT_LOST']; // the four texts of SPEC-1.md
+const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT', ...SPEC1_NAMES, 'CLAUDE_CODE', 'MIN', 'fill', 'fmtMin'];
 
-// Every text a Claude Code session reads: the 8 keys, the moments and the three reloads.
+// Every text a Claude Code session reads: the 8 keys, the moments, the three reloads and the four texts of SPEC-1.md.
 const claudeCodeTexts = (mod) => [
   ...Object.entries(mod.CLAUDE_CODE).map(([key, text]) => [`CLAUDE_CODE.${key}`, text]),
   ['CC_MOMENTS', mod.CC_MOMENTS], ['CC_RELOAD', mod.CC_RELOAD], ['CC_RELOAD_NO_SPEC', mod.CC_RELOAD_NO_SPEC], ['CC_RELOAD_AGENT', mod.CC_RELOAD_AGENT],
+  ...SPEC1_NAMES.map((name) => { assert.equal(typeof mod[name], 'string', `${name} is no text`); return [name, mod[name]]; }),
 ];
 
 // ---- the exports ----------------------------------------------------------------------------------------------------------------
 
-test('H1 the module exports MIN, fmtMin, fill, CLAUDE_CODE, CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT, each of the kind its words give (:269-272, :290-309)', async () => {
+test('H1 the module exports MIN, fmtMin, fill, CLAUDE_CODE, CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC, CC_RELOAD_AGENT and the four texts of SPEC-1.md, each of the kind its words give (:269-272, :290-309)', async () => {
   const mod = await load();
   const missing = EXPORT_NAMES.filter((name) => !(name in mod));
   assert.deepEqual(missing, []);
@@ -75,7 +87,7 @@ test('H1 the module exports MIN, fmtMin, fill, CLAUDE_CODE, CC_MOMENTS, CC_RELOA
   assert.equal(typeof mod.fmtMin, 'function');
   assert.equal(typeof mod.fill, 'function');
   assert.equal(typeof mod.CLAUDE_CODE, 'object');
-  for (const name of ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT']) assert.equal(typeof mod[name], 'string', name);
+  for (const name of ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT', ...SPEC1_NAMES]) assert.equal(typeof mod[name], 'string', name);
 });
 
 test('H2 MIN is 60000, the milliseconds of a minute (:269 "MIN = 60_000")', async () => {
@@ -101,9 +113,9 @@ test('H3b fmtMin rounds a fraction of a minute to 2 decimals and writes a whole 
 
 // ---- fill -----------------------------------------------------------------------------------------------------------------------
 
-// The keys of the one regular expression of :269. Each key gets its own test, so that a key the code lacks is named: the old `fill` of
-// 49b33be:84 had six keys and no `caller`.
-const FILL_KEYS = ['think', 'close', 'parent', 'child', 'below', 'caller', 'plan', 'specs'];
+// The keys of the one regular expression of :269 and the ninth, `log` (SPEC-1.md: "`fill` gets a ninth key, `log`"). Each key gets its own test,
+// so that a key the code lacks is named: the old `fill` of 49b33be:84 had six keys and no `caller`.
+const FILL_KEYS = ['think', 'close', 'parent', 'child', 'below', 'caller', 'plan', 'specs', 'log'];
 for (const key of FILL_KEYS) {
   test(`H4a fill puts the value of vars.${key} where the text holds <${key}> (:269)`, async () => {
     const { fill } = await load();
@@ -111,12 +123,12 @@ for (const key of FILL_KEYS) {
   });
 }
 
-test('H4b fill with all eight keys at once gives each its own value (distinct values: a value copied to the wrong key shows)', async () => {
+test('H4b fill with all nine keys at once gives each its own value (distinct values: a value copied to the wrong key shows)', async () => {
   const { fill } = await load();
-  const vars = { think: 'T1', close: 'C2', parent: 'P3', child: 'K4', below: 'B5', caller: 'L6', plan: 'P7', specs: 'S8' };
+  const vars = { think: 'T1', close: 'C2', parent: 'P3', child: 'K4', below: 'B5', caller: 'L6', plan: 'P7', specs: 'S8', log: 'G9' };
   assert.equal(
-    fill('<think>|<close>|<parent>|<child>|<below>|<caller>|<plan>|<specs>', vars),
-    'T1|C2|P3|K4|B5|L6|P7|S8',
+    fill('<think>|<close>|<parent>|<child>|<below>|<caller>|<plan>|<specs>|<log>', vars),
+    'T1|C2|P3|K4|B5|L6|P7|S8|G9',
   );
 });
 
@@ -131,7 +143,7 @@ test('H4d fill fills every place of a key, not the first alone (:269, the /g fla
   assert.equal(fill('<child> then <child>, <caller> and <caller>', { child: 'a1', caller: 'b2' }), 'a1 then a1, b2 and b2');
 });
 
-test('H4e a <name> that is no key of fill stays, also when vars holds it (the regular expression lists the eight)', async () => {
+test('H4e a <name> that is no key of fill stays, also when vars holds it (the regular expression lists the nine)', async () => {
   const { fill } = await load();
   assert.equal(fill('<other> <system-reminder> <think>', { other: 'X', 'system-reminder': 'Y', think: 'T' }), '<other> <system-reminder> T');
 });
@@ -188,6 +200,13 @@ test('H6e CC_RELOAD_AGENT equals its words in shared part 1 (:309)', async () =>
   assert.equal(text, CC_RELOAD_AGENT);
 });
 
+test('H6j CC_SUMMARY, CC_SUMMARY_AGENT, CC_PROMPT_BACK and CC_PROMPT_LOST equal their words in texts.json of SPEC-1.md', async () => {
+  const mod = await load();
+  const words = { CC_SUMMARY, CC_SUMMARY_AGENT, CC_PROMPT_BACK, CC_PROMPT_LOST };
+  assert.deepEqual(Object.keys(words), SPEC1_NAMES, 'the fixture: the four names');
+  for (const name of SPEC1_NAMES) assert.equal(mod[name], words[name], name);
+});
+
 test('H6f CLOSE_TEXT and CLOSE_TEXT_MAIN hold CLOSE_BELOW_SENTENCE, which HB takes out with replace (:277); CLOSE_BELOW_SENTENCE is its words in shared part 1 (:274)', async () => {
   const { CLAUDE_CODE } = await load();
   for (const key of ['CLOSE_TEXT', 'CLOSE_TEXT_MAIN']) {
@@ -223,7 +242,7 @@ test('H6h the Claude Code texts have no <system-reminder> tag (:271); control: t
 
 // ---- a Claude Code text holds no foreign name --------------------------------------------------------------------------------------
 
-test('H7a foreignHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in a text that names them', async () => {
+test('H7a foreignHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC, CC_RELOAD_AGENT and the four texts of SPEC-1.md (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in a text that names them', async () => {
   // control, before the module is loaded: the lookup is no blind one
   const think = foreignHits('Send your parent (send_message to <parent>) one message that begins with one of these three.');
   assert.ok(think.some((hit) => hit.names.includes('send_message')), `control: no hit of send_message in ${JSON.stringify(think)}`);
@@ -231,7 +250,7 @@ test('H7a foreignHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT 
   assert.ok(interrupt.some((hit) => hit.names.includes('interrupt_agent')), `control: no hit of interrupt_agent in ${JSON.stringify(interrupt)}`);
   const mod = await load();
   const texts = claudeCodeTexts(mod);
-  assert.equal(texts.length, 12);
+  assert.equal(texts.length, 16);
   assert.ok(texts.some(([name]) => name === 'CLAUDE_CODE.MARKS_TEXT'), 'MARKS_TEXT is among the texts looked at');
   const found = texts.map(([name, text]) => ({ name, hits: foreignHits(text) })).filter((x) => x.hits.length > 0);
   assert.deepEqual(found, []);

@@ -4,9 +4,13 @@
 //   B1a-B1f  `reload`, main, a filled plan: the whole of text 1 with the plan's path and the names of the spec files
 //   B2a-B2b  `reload`, main, a filled plan and no spec file beside it: the whole of text 1 with its second sentence of that case
 //   B3a-B3f  `reload`, main, no plan, or the blank plan of the plugin: no byte, and no file is made anywhere under the case's folder
-//   B4a-B4c  `reload`, an agent of the plugin: the same output as on the code before the change (the strings below, from a run of the
-//            plugin as it was)
+//   B4a-B4c  `reload`, an agent of the plugin whose log is not there: the output of the code before the change (the strings below, from a
+//            run of the plugin as it was) and, after it, CC_PROMPT_LOST with the log's path (SPEC-1.md M4: the compaction step)
 //   B5a-B5b  `moments` (R4): no "compacted", line 4 is text 2, the rest of the text is as before (the block is still printed after a compaction)
+//   P1-P5    `reload`, an agent of the plugin whose log is there (SPEC-1.md M3 to M5, bars B2 and B3): the prompt back word for word, the first
+//            message of the log, no caller's line twice, no log message to give, the 10,000 characters of a context. The log of a case is
+//            `<transcript_path without .jsonl>\subagents\agent-<agent_id>.jsonl`, made in the case's folder.
+// The words of CC_PROMPT_BACK and CC_PROMPT_LOST are those of texts.json of SPEC-1.md, written into the block below by a script, not typed.
 // The two texts are the words of SPEC-4.md ("What it is", lines 14, 15 and 18), copied letter for letter. The strings of "as before" are
 // the output of a run of the plugin before the change (one run of `reload` for each agent case, one of `moments`), not typed from a design.
 // Every case runs in a folder of its own (made-up session id, no path or id of the machine): the hook runs with its working folder somewhere
@@ -63,6 +67,10 @@ const MOMENTS_BEFORE = [
 // `reload` for a lead (and a designer) with no caller known, and with the caller PARENT; for a reviewer with the caller PARENT.
 const AGENT_TEXT_BEFORE = 'agent-swarm: this compaction dropped the text of the skill agent-swarm that your agent file loaded at your start. Load it again with the Skill tool (agent-swarm:agent-swarm) before your next act.';
 const CALLER_LINE_BEFORE = "Your caller's agent id: a1b2c3d4e5f60718.";
+// <<<SPEC1-TEXTS (written by a script from texts.json beside SPEC-1.md; the block between the markers is the script's)
+const CC_PROMPT_BACK = "agent-swarm: the prompt the calling session sent you, put back word for word after this compaction. Your summary says what of it is done and holds the later messages that are still open.";
+const CC_PROMPT_LOST = "agent-swarm: this compaction dropped the prompt the calling session sent you, and it could not be put back. Before your next act, read it: it is the first user message in <log>. When that log holds no such message, ask the calling session for the prompt.";
+// SPEC1-TEXTS>>>
 
 // ---- made-up ids ----------------------------------------------------------------------------------------------------------------
 const SID = '5a1b2c3d-0000-4000-8000-0000000000a1'; // main's session; its plan folder is plan\5a1b2c3d
@@ -139,6 +147,18 @@ function inCase(c, fn) {
 }
 const sessionStart = (c, extra = {}) => ({ session_id: SID, transcript_path: c.transcript, cwd: c.proj, hook_event_name: 'SessionStart', source: 'compact', ...extra });
 const agentStart = (c, type) => sessionStart(c, { agent_id: AGENT, agent_type: `agent-swarm:agent-swarm-${type}` });
+/** The log of the agent of case `c`: `<transcript_path without .jsonl>\subagents\agent-<agent_id>.jsonl` (SPEC-1.md M5). */
+const logPath = (c) => join(c.transcript.replace(/\.jsonl$/, ''), 'subagents', `agent-${AGENT}.jsonl`);
+/** CC_PROMPT_LOST with the log's path of case `c`; the text that `reload` gives when it has no prompt to give back (SPEC-1.md M4). */
+const lostText = (c) => CC_PROMPT_LOST.replace('<log>', () => logPath(c));
+const backText = (prompt) => `${CC_PROMPT_BACK}\n\n${prompt}`;
+const userRow = (content) => ({ type: 'user', message: { role: 'user', content } });
+const assistantRow = (content) => ({ type: 'assistant', message: { role: 'assistant', content } });
+/** The log of case `c` with `rows`, one JSON object per line. */
+function writeLog(c, rows) {
+  mkdirSync(dirname(logPath(c)), { recursive: true });
+  writeFileSync(logPath(c), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`);
+}
 /** The payload of main as `translate` of cc-hook.mjs hands it on: the session id as `session-<id>`. */
 const translated = (payload) => ({ ...payload, session_id: `session-${payload.session_id}` });
 /** What `reload` finds for main of case `c`: `{ plan, specs }` or null (reloadPlan of plan-lib.mjs, the function `cc-hook.mjs reload` runs for main). */
@@ -372,32 +392,104 @@ describe('cc-hook.mjs reload and moments, the cases at the same time', { concurr
     writeFileSync(join(dir, `${AGENT}.parent`), PARENT);
   }
 
-  test('B4a reload, a lead (and a designer) with no caller known: the output is the one of the code before, for a filled plan with specs, for no plan folder and for the blank plan', async () => {
+  test('B4a reload, a lead (and a designer) with no caller known and no log: the text of the code before, one newline and CC_PROMPT_LOST with the log\'s path, for a filled plan with specs, for no plan folder and for the blank plan', async () => {
     await Promise.all(['lead', 'designer'].flatMap((type) => Object.entries(PLAN_STATES).map(async ([state, setup]) => {
       const c = mkCase();
       setup(c);
-      assert.equal(contextOf(await run(c, 'reload', agentStart(c, type)), `B4a ${type}, ${state}`), AGENT_TEXT_BEFORE, `B4a ${type}, ${state}`);
+      assert.equal(contextOf(await run(c, 'reload', agentStart(c, type)), `B4a ${type}, ${state}`), `${AGENT_TEXT_BEFORE}\n${lostText(c)}`, `B4a ${type}, ${state}`);
     })));
   });
 
-  test('B4b reload, a lead and a designer whose caller is in the plugin data folder: the text of the code before, one newline and the caller line, for a filled plan with specs and for no plan folder', async () => {
+  test('B4b reload, a lead and a designer whose caller is in the plugin data folder, no log: the text of the code before, CC_PROMPT_LOST with the log\'s path and the caller line, joined by one newline, for a filled plan with specs and for no plan folder', async () => {
     await Promise.all(['lead', 'designer'].flatMap((type) => ['a filled plan and two spec files beside it', 'no plan folder'].map(async (state) => {
       const c = mkCase();
       PLAN_STATES[state](c);
       writeParent(c, type);
-      assert.equal(contextOf(await run(c, 'reload', agentStart(c, type)), `B4b ${type}, ${state}`), `${AGENT_TEXT_BEFORE}\n${CALLER_LINE_BEFORE}`, `B4b ${type}, ${state}`);
+      assert.equal(contextOf(await run(c, 'reload', agentStart(c, type)), `B4b ${type}, ${state}`), `${AGENT_TEXT_BEFORE}\n${lostText(c)}\n${CALLER_LINE_BEFORE}`, `B4b ${type}, ${state}`);
     })));
   });
 
-  test('B4c reload, a reviewer, a filled plan with specs beside it: the caller line alone with a caller known (as before), no byte with none (as before)', async () => {
+  test('B4c reload, a reviewer with no log, a filled plan with specs beside it: CC_PROMPT_LOST with the log\'s path and the caller line when a caller is known, CC_PROMPT_LOST alone with none', async () => {
     const known = mkCase();
     PLAN_STATES['a filled plan and two spec files beside it'](known);
     writeParent(known, 'reviewer');
     const unknown = mkCase();
     PLAN_STATES['a filled plan and two spec files beside it'](unknown);
     const [knownRun, unknownRun] = await Promise.all([run(known, 'reload', agentStart(known, 'reviewer')), run(unknown, 'reload', agentStart(unknown, 'reviewer'))]);
-    assert.equal(contextOf(knownRun, 'B4c, caller known'), CALLER_LINE_BEFORE, 'B4c, caller known');
-    assertNoByte(unknownRun, 'B4c, no caller known');
+    assert.equal(contextOf(knownRun, 'B4c, caller known'), `${lostText(known)}\n${CALLER_LINE_BEFORE}`, 'B4c, caller known');
+    assert.equal(contextOf(unknownRun, 'B4c, no caller known'), lostText(unknown), 'B4c, no caller known');
+  });
+
+  // ============================== P1-P5: an agent of the plugin whose log is there (SPEC-1.md M3 to M5) ===============================
+  // The prompt of the agent is the first message of its log. No case sets a caller unless it says so, so no caller's line comes into the context.
+
+  // A prompt that a copy through `fill`, a replace with a string, a trim or a second encoding would change: the keys of `fill`, `$&`, `$1`, `$$`,
+  // quotes, a back slash, a tab, non-ASCII text (also beyond the first 65,536 code points), a CR LF and a line break inside, blanks around it.
+  const NASTY_PROMPT = [
+    '  Piece: 1 of 2 — <plan> and <log> and <caller> and <specs> stay as written; $& $1 $$ $` and $\' too.',
+    'He said "go on" and she said \'no\'; a back\\slash, a tab\there.',
+    'Ünïcödé: 日本語 café — naïve 🙂',
+    'a CR LF ahead\r\nand a blank line after it',
+    '',
+  ].join('\n');
+  const OTHER_TYPE = 'pr-review-toolkit:code-reviewer';
+  const SEVEN = ['lead', 'designer', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
+  const agentOf = (c, agentType) => sessionStart(c, { agent_id: AGENT, agent_type: agentType });
+
+  test('P1 reload, an agent whose log holds its prompt: the context is CC_PROMPT_BACK, two newlines and the prompt word for word, for each of the seven types and for an agent of another type; a lead and a designer have the text of the code before and one newline in front; a fork gets no byte', async () => {
+    assert.ok(NASTY_PROMPT.includes('$&') && NASTY_PROMPT.includes('<plan>') && NASTY_PROMPT.includes('\r\n'), 'the fixture: the prompt holds the awkward parts');
+    await Promise.all([...SEVEN.map((type) => [type, `agent-swarm:agent-swarm-${type}`]), ['another type', OTHER_TYPE], ['a fork', 'fork']].map(async ([label, agentType]) => {
+      const c = mkCase();
+      writeLog(c, [userRow(NASTY_PROMPT), assistantRow('on it')]);
+      const r = await run(c, 'reload', agentOf(c, agentType));
+      if (agentType === 'fork') return assertNoByte(r, 'P1 fork');
+      const front = label === 'lead' || label === 'designer' ? `${AGENT_TEXT_BEFORE}\n` : '';
+      assert.equal(contextOf(r, `P1 ${label}`), `${front}${backText(NASTY_PROMPT)}`, `P1 ${label}`);
+    }));
+  });
+
+  test('P2 reload: the prompt is the first row of the log with type user whose content is a text that is not empty, or a list with no tool_result part whose text parts count, joined by a newline; the rows before it and the user row after it are not it', async () => {
+    const c = mkCase();
+    writeLog(c, [
+      assistantRow('an assistant row first'),
+      userRow(''),
+      userRow([{ type: 'tool_result', tool_use_id: 'toolu_01', content: 'a result' }, { type: 'text', text: 'beside a result' }]),
+      userRow([{ type: 'text', text: 'part one' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }, { type: 'text', text: 'part two' }]),
+      userRow('a later user message'),
+    ]);
+    assert.equal(contextOf(await run(c, 'reload', agentStart(c, 'reviewer')), 'P2'), backText('part one\npart two'), 'P2');
+  });
+
+  test('P3 reload, a lead with a caller known whose log holds no such message (an assistant row, an empty text, a tool_result list): the text of the code before, CC_PROMPT_LOST with the log\'s path and the caller line, joined by one newline', async () => {
+    const c = mkCase();
+    writeParent(c, 'lead');
+    writeLog(c, [assistantRow('on it'), userRow(''), userRow([{ type: 'tool_result', tool_use_id: 'toolu_01', content: 'a result' }])]);
+    assert.equal(contextOf(await run(c, 'reload', agentStart(c, 'lead')), 'P3'), `${AGENT_TEXT_BEFORE}\n${lostText(c)}\n${CALLER_LINE_BEFORE}`, 'P3');
+  });
+
+  test('P4 reload, a lead: a context of 10,000 characters is the prompt back, one of 10,001 is CC_PROMPT_LOST (the whole context counts, in characters, not bytes)', async () => {
+    const front = `${AGENT_TEXT_BEFORE}\n${CC_PROMPT_BACK}\n\n`;
+    const exact = 'é'.repeat(10000 - front.length); // 2 bytes each: a count of bytes gives 10,000 before the text ends
+    const [fits, over] = [mkCase(), mkCase()];
+    writeLog(fits, [userRow(exact)]);
+    writeLog(over, [userRow(`${exact}é`)]);
+    const [fitsRun, overRun] = await Promise.all([run(fits, 'reload', agentStart(fits, 'lead')), run(over, 'reload', agentStart(over, 'lead'))]);
+    const fitsContext = contextOf(fitsRun, 'P4 10,000');
+    assert.equal(fitsContext.length, 10000, 'the fixture: the context is 10,000 characters');
+    assert.equal(fitsContext, `${front}${exact}`, 'P4 10,000');
+    assert.equal(contextOf(overRun, 'P4 10,001'), `${AGENT_TEXT_BEFORE}\n${lostText(over)}`, 'P4 10,001');
+  });
+
+  test('P5 reload, a lead and a reviewer with a caller known whose prompt ends with the caller line: the caller line stands once, as the end of the prompt, and no other follows', async () => {
+    await Promise.all(['lead', 'reviewer'].map(async (type) => {
+      const c = mkCase();
+      writeParent(c, type);
+      const prompt = `Piece: 1 of 1\nTask: a task\n\n${CALLER_LINE_BEFORE}`;
+      writeLog(c, [userRow(prompt)]);
+      const context = contextOf(await run(c, 'reload', agentStart(c, type)), `P5 ${type}`);
+      assert.equal(context, `${type === 'lead' ? `${AGENT_TEXT_BEFORE}\n` : ''}${backText(prompt)}`, `P5 ${type}`);
+      assert.equal(context.split(CALLER_LINE_BEFORE).length - 1, 1, `P5 ${type}: the caller line stands once`);
+    }));
   });
 
   // ============================== B5: moments ===========================================================================================

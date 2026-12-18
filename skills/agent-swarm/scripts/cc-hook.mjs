@@ -2,7 +2,7 @@
 // (hooks\hooks.json at the plugin's root) start it as
 //   node "<this file>" <arg>        with a Claude Code hook payload (JSON) on stdin.
 // <arg> is the file name of one of the six hook scripts in this folder, or one of `agent-type`, `map`, `timer`,
-// `timer-start`, `timer-stop`, `moments`, `reload`.
+// `timer-start`, `timer-stop`, `moments`, `reload`, `summary`.
 //
 // A hook script's file name (plan-file.mjs, called-files.mjs, dispatch-guard.mjs, plan-dispatch.mjs, plan-write.mjs,
 // scope-words-guard.mjs): the payload is changed into the shape the scripts read (translate below), the script
@@ -24,12 +24,15 @@
 //   out when settings.mjs cannot be loaded or read. For main, `reload` gives CC_RELOAD filled with the path of main's PLAN.md and
 //   the names of the spec files beside it (CC_RELOAD_NO_SPEC with the path alone when none stands there), found from the payload's
 //   session id and cwd by `reloadPlan` of plan-lib.mjs, which makes no file; a session with no plan, or with the plan the plugin
-//   made and nobody filled in, gets no byte.
+//   made and nobody filled in, gets no byte. For a called agent, of this plugin or not, `reload` gives the prompt its caller sent,
+//   word for word from the agent's own log, or CC_PROMPT_LOST with the log's path when the log gives none that fits.
+// `summary`: a PreCompact payload gets CC_SUMMARY, or CC_SUMMARY_AGENT in a called agent, as plain text: Claude Code adds the stdout
+//   of this event to the instructions for the summary. Another event, no byte.
 // `timer`, `timer-start`, `timer-stop`: the payload as Claude Code gave it goes to the functions of cc-timer.mjs, for `timer` with
 //   the marks of the user's settings.
 // A bad argument: one line on stderr (it lists the arguments), exit code 1, no byte on stdout. A payload that is not a JSON
 // object, or an error inside the route: the same for a hook script, `agent-type` and `map`; for `timer`, `timer-start`,
-// `timer-stop`, `moments` and `reload` the line is the same and the exit code is 0 (the hooks design shared part 4).
+// `timer-stop`, `moments`, `reload` and `summary` the line is the same and the exit code is 0 (the hooks design shared part 4).
 // settings.mjs, hook-texts.mjs, plan-lib.mjs (`reload` of main) and cc-timer.mjs are imported by the argument that uses them, at
 // its call; a hook script's route imports none of them.
 // The layout and the rows: the plugin's interface design; the reasons: spec M2, M7, M13; spec M5, M25.
@@ -43,7 +46,7 @@ const HOOK_SCRIPTS = new Set(['plan-file.mjs', 'called-files.mjs', 'dispatch-gua
   'plan-write.mjs', 'scope-words-guard.mjs']);
 // The arguments that answer on their own, in the order the error line lists them. SOFT ones end with exit code 0 on an error.
 const ANSWERS = ['agent-type', 'map'];
-const SOFT = ['timer', 'timer-start', 'timer-stop', 'moments', 'reload'];
+const SOFT = ['timer', 'timer-start', 'timer-stop', 'moments', 'reload', 'summary'];
 const ARGUMENTS = [...HOOK_SCRIPTS, ...ANSWERS, ...SOFT];
 const PLUGIN = 'agent-swarm';
 const TYPES = ['lead', 'designer', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
@@ -58,10 +61,12 @@ const LEAD_TYPES = new Set(['lead', 'designer']); // the two agent files that pr
 const RELOAD_JOIN = '\n';
 const PROMPT_JOIN = '\n\n';
 const MOMENTS_JOIN = '\n\n';
+const CONTEXT_LIMIT = 10_000; // the most characters a hook can add to the context
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isAgentCall = (p) => p.tool_name === 'Agent' || p.tool_name === 'Task';
 const hasAgentId = (p) => typeof p.agent_id === 'string' && p.agent_id !== '';
+const isCalledAgent = (p) => hasAgentId(p) && p.agent_type !== 'fork'; // a fork carries main's conversation
 const importHere = (name) => import(pathToFileURL(join(HERE, name)).href);
 
 function fail(text) {
@@ -217,6 +222,48 @@ async function mainReloadText(texts, payload) {
   return texts.fill(texts.CC_RELOAD, { plan: found.plan, specs: found.specs.join(', ') });
 }
 
+// The text of a log's row that is a message to the agent; '' for another row and for a tool result.
+function messageText(row) {
+  if (!isObject(row) || row.type !== 'user' || !isObject(row.message)) return '';
+  const { content } = row.message;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content) || content.some((part) => part.type === 'tool_result')) return '';
+  return content.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+}
+
+// The first message in an agent's log, which is the prompt its caller sent; '' when the log has none or cannot be read.
+function firstMessage(log) {
+  try {
+    for (const line of readFileSync(log, 'utf8').split('\n')) {
+      const text = line.trim() === '' ? '' : messageText(JSON.parse(line));
+      if (text !== '') return text;
+    }
+  } catch { /* '' makes `reload` name the log */ }
+  return '';
+}
+
+// The `reload` text of a called agent: its prompt, which the summary shortens, put back from its log (`transcript_path` is main's, also in
+// an agent). A prompt that an agent sent ends with the caller's line (agentTypeAnswer), so that line goes in by itself only when the
+// prompt does not. The two types that preload the skill are told to load it again.
+async function agentReloadText(texts, payload) {
+  const m = typeof payload.agent_type === 'string' ? AGENT_FILE.exec(payload.agent_type) : null;
+  const skill = m && LEAD_TYPES.has(m[1]) ? [texts.CC_RELOAD_AGENT] : [];
+  const log = join(payload.transcript_path.replace(/\.jsonl$/, ''), 'subagents', `agent-${payload.agent_id}.jsonl`);
+  const prompt = firstMessage(log);
+  const back = [...skill, `${texts.CC_PROMPT_BACK}${PROMPT_JOIN}${prompt}`].join(RELOAD_JOIN);
+  if (prompt !== '' && back.length <= CONTEXT_LIMIT) return back;
+  const caller = m ? await callerOf(payload) : null;
+  const line = caller === null ? [] : [texts.fill(texts.CLAUDE_CODE.CALLER_LINE, { caller })];
+  return [...skill, texts.fill(texts.CC_PROMPT_LOST, { log }), ...line].join(RELOAD_JOIN);
+}
+
+// The instructions for the summary of a compaction, on PreCompact.
+async function summaryAnswer(payload) {
+  if (payload.hook_event_name !== 'PreCompact') return '';
+  const texts = await importHere('hook-texts.mjs');
+  return isCalledAgent(payload) ? texts.CC_SUMMARY_AGENT : texts.CC_SUMMARY;
+}
+
 // the hooks design M21 and M6: the SessionStart texts `moments` and `reload`.
 async function sessionAnswer(arg, payload) {
   if (payload.hook_event_name !== 'SessionStart') return '';
@@ -229,13 +276,8 @@ async function sessionAnswer(arg, payload) {
     }
   } else if (!hasAgentId(payload)) {
     text = await mainReloadText(texts, payload);
-  } else {
-    const m = typeof payload.agent_type === 'string' ? AGENT_FILE.exec(payload.agent_type) : null;
-    if (m) { // an agent of the plugin; the caller's line stood in its prompt, which a compaction may leave out
-      const caller = await callerOf(payload);
-      const line = caller === null ? '' : texts.fill(texts.CLAUDE_CODE.CALLER_LINE, { caller });
-      text = [LEAD_TYPES.has(m[1]) ? texts.CC_RELOAD_AGENT : '', line].filter((part) => part !== '').join(RELOAD_JOIN);
-    }
+  } else if (isCalledAgent(payload)) {
+    text = await agentReloadText(texts, payload);
   }
   if (text === '') return '';
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } });
@@ -271,6 +313,7 @@ async function main() {
     if (arg === 'agent-type') out = await agentTypeAnswer(payload);
     else if (arg === 'map') out = await mapAnswer(payload);
     else if (arg === 'moments' || arg === 'reload') out = await sessionAnswer(arg, payload);
+    else if (arg === 'summary') out = await summaryAnswer(payload);
     else out = await timerRoute(arg, payload);
     if (out) process.stdout.write(out);
     if (process.exitCode === undefined) process.exitCode = 0;
