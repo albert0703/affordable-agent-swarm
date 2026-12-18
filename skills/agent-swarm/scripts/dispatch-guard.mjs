@@ -35,9 +35,12 @@
 //
 // A payload with `harness: 'claude-code'` is checked by these rules alone, in this order, and the first refusal is the one
 // given: its prompt has a `Piece:` line (R4, worded for an `Agent` call); `tool_input.subagent_type` is one of the seven
-// `agent-swarm:agent-swarm-<type>`. `run_in_background` is not read: a missing value, `true`, `false` and any other value
-// pass. R2, R3 and R5 do not apply: no provider, model or effort is checked, no settings file is read, and settings.mjs is
-// not loaded.
+// `agent-swarm:agent-swarm-<type>`; when that type is designer, lead or investigator, the prompt has a line
+// `Opened: <value>` (R6, a rule of this payload alone). The value is free (a place and the part of the Reason as it stands
+// there, or `no source — <why>`); a missing line means the session sent a question or an open piece with the human's words
+// for the thing, and opened no place for the parts of its Reason (SKILL.md 10.5). `run_in_background` is not read: a
+// missing value, `true`, `false` and any other value pass. R2, R3 and R5 do not apply: no provider, model or effort is
+// checked, no settings file is read, and settings.mjs is not loaded.
 // Output: Claude Code's JSON decision on stdout, exit 0 (https://code.claude.com/docs/en/hooks, "JSON output");
 // exit 2 does not block through Windows PowerShell 5.1.
 import { readFileSync } from 'node:fs';
@@ -57,6 +60,9 @@ const TEMPLATE = 'agent-swarm: designer | lead | investigator | implementer | te
 // A Claude Code prompt has no `agent-swarm:` line: `subagent_type` names the type.
 const CC_TEMPLATE = TEMPLATE.slice(TEMPLATE.indexOf('\n') + 1);
 const CC_TYPE = /^agent-swarm:agent-swarm-(lead|designer|investigator|implementer|test-writer|reviewer|helper)$/;
+// R6: the types whose prompt has a line `Opened: <value>`, and that line. `[ \t]*` as in PIECE_LINE: the value is on the line itself.
+const OPEN_TYPES = ['designer', 'lead', 'investigator'];
+const OPENED_LINE = /^[ \t]*Opened:[ \t]*\S/m;
 // The first line with text of a DSH prompt: `agent-swarm: <type>`. The type words and the end of the word are those of
 // typeOfPrompt in cc-hook.mjs and of called-files.mjs, which read the same line; `trial` after the colon is not read here.
 const PROMPT_TYPE = /^\s*agent-swarm\s*:\s*(lead|designer|investigator|implementer|test[ _-]?writer|reviewer|helper)(?![\p{L}\p{N}_-])/iu;
@@ -89,6 +95,14 @@ const noPiece = (name, template) => `the ${name} prompt has no "Piece:" line. Lo
   + 'work stays with one agent. Then dispatch in its format:\n'
   + template;
 
+const noOpened = (name, type) => `the ${name} prompt for ${type === 'investigator' ? 'an' : 'a'} ${type} has no "Opened:" line in its Context. `
+  + 'A question or an open piece goes out with the step\'s Reason, how the thing runs now (input -> current behavior -> reader or caller), its parts named as they stand where they live, seen by you. '
+  + 'His words for the thing are not its Reason. Open the places until you have seen the parts, and stop there: past the Reason the work is the agent\'s. '
+  + 'Then, per part of the Reason, a line in Context:\n'
+  + 'Opened: <its place: a path with its lines, an address, or the command that shows it> — <the part as it stands there>\n'
+  + 'When you opened no source for this piece:\n'
+  + 'Opened: no source — <why>';
+
 if (input.harness === 'claude-code') {
   const call = input.tool_input ?? {};
   if (!PIECE_LINE.test(prompt)) deny(noPiece('Agent', CC_TEMPLATE));
@@ -98,6 +112,8 @@ if (input.harness === 'claude-code') {
       + '(designer, lead, investigator, implementer, test-writer, reviewer, helper) and in the skill\'s form:\n'
       + CC_TEMPLATE);
   }
+  const ccType = CC_TYPE.exec(call.subagent_type)[1];
+  if (OPEN_TYPES.includes(ccType) && !OPENED_LINE.test(prompt)) deny(noOpened('Agent', ccType));
   process.exit(0);
 }
 

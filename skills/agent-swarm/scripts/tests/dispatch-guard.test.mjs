@@ -294,7 +294,7 @@ test('HC-D0 DSH, today\'s Piece text: a call with no Piece line is refused with 
 // ---- the Claude Code branch --------------------------------------------------------------------------------------------
 const ccType = (type) => `agent-swarm:agent-swarm-${type}`;
 const CC_PROMPT = 'Piece: 2 of 3 — the others read docs\nHis request: a test for x (seq 12); this piece adds it\nTask: add the test\n'
-  + 'Context: tests/test_x.py\nAcceptance: pytest passes\nReturn: diff + gate output\nDo not: touch app/';
+  + 'Context: tests/test_x.py\nOpened: tests/test_x.py — test_x\nAcceptance: pytest passes\nReturn: diff + gate output\nDo not: touch app/';
 const CC_MAIN = { harness: 'claude-code' };
 const CC_AGENT = { harness: 'claude-code', agent_id: 'a9f2c41d7e3b05a68' };
 /** The tool_input of a translated `Agent` call that is right in every check; `over` changes fields (undefined drops one). */

@@ -190,7 +190,7 @@ test('B8 SKILL.md 10.6 says "The agent runs in the background." where the senten
 const FAKE_SESSION = 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb';
 const FAKE_AGENT = 'a0000000000000001';
 const PIECE_PROMPT = 'Piece: 2 of 3 \u2014 the others read docs\nHis request: a test for x (seq 12); this piece adds it\nTask: add the test\n'
-  + 'Context: tests/test_x.py\nAcceptance: pytest passes\nReturn: diff + gate output\nDo not: touch app/';
+  + 'Context: tests/test_x.py\nOpened: tests/test_x.py \u2014 test_x\nAcceptance: pytest passes\nReturn: diff + gate output\nDo not: touch app/';
 let guardWork = null;
 /** The `tool_input` of an Agent call that no check of the guard refuses; `over` changes fields. */
 const agentCall = (over = {}) => ({ description: 'a kid', prompt: PIECE_PROMPT, subagent_type: ccType('implementer'), run_in_background: true, ...over });

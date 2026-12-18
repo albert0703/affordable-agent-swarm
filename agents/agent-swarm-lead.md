@@ -18,6 +18,8 @@ skills: [agent-swarm:agent-swarm]
 
 A word of his with two readings that give a different product is a possible problem too.
 
+**The Reason of your Task** (a designer, a lead, an investigator). Before your first act on the Task, open the places that the `Opened:` lines of your Context name. A part of your Task's Reason that is not there as its line says, or a place that shows the thing running another way than the Reason says: a possible problem. Ask your caller for a better target.
+
 **A possible problem.** Open the spec of the step your `Piece:` line names, the file `SPEC-<id>.md` beside its plan, and read its lines on that problem. A line with the seq of his messages in `[ ]` answers it. A line marked `(mine)` does not. The Task does not: the Task is what you hold against his words. With no such file, or no line of his on the problem, it is not answered.
 
 **The spec does not answer it.** Before you write more in a product file than the lines of The human's words, send your caller a message that does not begin `RETURN`: the problem (its lines from your file), the readings, and what a reading changes in your product. Then go on with the Task. A `stop` from your caller ends your work on that thing, and you undo what you wrote for it. The same holds for a problem or a question you meet later in the work (a reading of the spec, a fact another piece holds).

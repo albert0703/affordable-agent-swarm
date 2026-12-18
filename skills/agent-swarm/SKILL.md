@@ -59,7 +59,7 @@ Ask about a piece, in this order; the first yes decides.
 
 4.2. **You can list the few calls that finish it, in files you have open** (about three edits and one check): you do it.
 
-4.3. **A decision not yet made**: you, when it has one perspective and a clear approach; a designer when it trades off two or more of API contract, storage, failure handling, concurrency, security, and those decisions constrain one another. A direction or a preference the human has not given: ask the human before the pieces that depend on it.
+4.3. **A decision not yet made**: you, when it has one perspective and a clear approach; a designer when it trades off two or more of API contract, storage, failure handling, concurrency, security, and those decisions constrain one another. A direction or a preference the human has not given: ask the human before the pieces that depend on it. The Reason of a step his message opened, with a part that is not in his words, is such a direction: see its parts yourself (10.5), and before a designer, a lead or an investigator starts on it, put that piece's `Task:` and `Opened:` lines to him. When 1.2 puts the step to him, the lines go with its three. His last message says he is away: the piece goes, and the lines go to him in your next reply.
 
 4.4. **A missing fact that takes reading and a judgment** (how an area works, why something fails, what files or logs show): one investigator per area or per question. The cause of a failure is one chain: one investigator, with one test writer for the test that reproduces the failure.
 
@@ -125,15 +125,15 @@ The cheapest check that can show the product wrong:
 
 10.4. The dispatch lists the items under judgment.
 
-10.5. The prompt gives the Task and the bar. The steps are the called session's: it names them itself and asks you for what it lacks. Your reasoning, your guess of the answer and the story of how you got here stay out of it.
+10.5. The prompt gives the Task and the bar. For a designer, a lead or an investigator, the Task gives the step's Reason from the plan: how the thing runs now, as input -> current behavior -> reader or caller, its three parts by the names they have where they live (a repo, a file, a function, a term its source uses), with their places. A part stands with the `Opened:` line that shows it; a part he gave is marked his, with its seq. His words for the thing, with no part seen, are his question passed on. Your own look before the dispatch goes until the parts of the Reason are seen, and stops there; a Reason written before that look is rewritten from it before the dispatch. The Reason states what runs now: it is not your reasoning, and it holds no cause, no answer and no fix. The steps are the called session's: it names them itself and asks you for what it lacks. Your reasoning, your guess of the answer and the story of how you got here stay out of it.
 
 10.6. A dispatch is an `Agent` call with `subagent_type: agent-swarm:agent-swarm-<type>`, `<type>` being designer, lead, investigator, implementer, test-writer, reviewer or helper. The agent runs in the background. Its prompt has no `agent-swarm:` line; it has these seven lines, in this order:
 
 ```
 Piece: <n> of <N> — <the plan's path, step and piece (<path>, step <s>, piece <p>); the other pieces, what this one shares with them, the pieces that wait and why> | whole — <the plan's path, step and piece; what ties the work together>
-His request: <what the human asked for that this piece comes from, as you read it, with the seq of his messages you read it from; then what this piece gives him toward it. The called session holds this line against his messages>
-Task: <what to produce, break or explain, and what it is for: the missing fact or the decision it serves; for a designer, also the perspectives and the decisions that constrain one another that you know of, with "others may matter: find them">
-Context: <file paths, interfaces, conventions: paths, not prose; for a question, the answer form and what is known or ruled out>
+His request: <what the human asked for that this piece comes from, as you read it, with the seq of his messages you read it from; then what this piece gives him toward it; for a designer, a lead or an investigator, then his word on the Reason of the Task, with its seq, or "Reason not put to him", with the reason. The called session holds this line against his messages>
+Task: <what to produce, break or explain, and what it is for: the missing fact or the decision it serves; for a designer, a lead or an investigator, then the step's Reason, "As it runs now: <input> -> <current behavior> -> <reader or caller>", its parts named where they live (10.5); the parts are a start, with "others may matter: find them"; for a designer, also the perspectives and the decisions that constrain one another that you know of, with "others may matter: find them">
+Context: <file paths, interfaces, conventions: paths, not prose; for a question, the answer form and what is known or ruled out; for a designer, a lead or an investigator, then a line per part of the Task's Reason, "Opened: <its place: a path with its lines, an address, or the command that shows it> — <the part as it stands there>", or "Opened: no source — <why>">
 Acceptance: <the standard itself (10.1); then "also check" items>
 Return: <the evidence (10.2), one line per item (10.4); what it did not read or check, one line per item with the source and range, or the command, that would read or check it; a long report goes to a file path named here>
 Do not: <scope limits; for a reviewer, "do not redesign, report the case"; for a lead, no ban on agents: a piece whose work must run with no agents goes to another type>
