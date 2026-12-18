@@ -1,4 +1,4 @@
-// Tests for ../hook-texts.mjs, the one file that holds each harness's timer texts (row HA of the hooks design, "Cut into pieces";
+// Tests for ../hook-texts.mjs, the one file that holds the timer texts of Claude Code (row HA of the hooks design, "Cut into pieces";
 // its «Shared part 1», lines 266-314; spec R3, R8).
 //
 // Where the words come from. A case holds the words of its source and no wording of the test's own:
@@ -10,20 +10,17 @@
 //    «Shared part 1» there.
 //  - `CLAUDE_CODE.MARKS_TEXT`, the 15th key (row HG; «After the six pieces», part "The timer's minutes in the start texts", :734), is the
 //    span between the backticks of that line, copied by a script (the test writer's extract script), not typed (SHA-256 of
-//    the hooks design starts BF19225A). Seven of the 14 keys of «Shared part 1» are left: the overdue texts are the DSH timer's alone.
-//  - DSH's texts (`DSH`) are lines 53-78 of `git show 49b33be:skills/agent-swarm/cordis/subagent-timer.mjs`, copied as they stand.
-//    A test below runs the same lines out of git and compares, where the repository has that commit.
+//    the hooks design starts BF19225A). Seven of the 14 keys of «Shared part 1» are left.
 //
 // How it runs: plain node. `HOOK_TEXTS_PATH` (env) points the file at another copy of the module (a copy with one text changed, to
 // see that a test fails). The module is loaded inside each test, so a missing module fails each test by its own name.
 // Run: node --test scripts\tests\hook-texts.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dshHits } from './dsh-names.mjs';
+import { foreignHits } from './foreign-names.mjs';
 import { DEFAULTS } from '../settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -60,40 +57,7 @@ const CLAUDE_CODE_WORDS = {
   THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CLOSE_TEXT_MAIN, CALLER_LINE, STOP_SEND_TEXT, STOPPED_TEXT, MARKS_TEXT,
 };
 const CLAUDE_CODE_KEYS = ['THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CLOSE_TEXT_MAIN', 'CALLER_LINE', 'STOP_SEND_TEXT', 'STOPPED_TEXT', 'MARKS_TEXT'];
-const DSH_KEYS = ['START_NOTICE_TEXT', 'THINK_TEXT', 'CLOSE_BELOW_SENTENCE', 'CLOSE_TEXT', 'CALL_SENTENCE', 'BELOW_SENTENCE', 'SEND_SENTENCE',
-  'CLOSED_SEND_SENTENCE', 'OVERDUE_TEXT'];
-const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT', 'CLAUDE_CODE', 'DSH', 'MIN', 'fill', 'fmtMin'];
-
-// ---- DSH's words: lines 53-78 of 49b33be:skills/agent-swarm/cordis/subagent-timer.mjs, as they stand -------------------------------
-const DSH_TODAY = (() => {
-const START_NOTICE_TEXT = `<system-reminder>
-Subagent timer: this run is asked how it stands at <think> minutes and is closed at <close> minutes. Your task stays as it was given.
-</system-reminder>`;
-
-const THINK_TEXT = `<system-reminder>
-Subagent timer: this run has gone <think> minutes and is closed at <close> minutes. Your task stays as it was given. Send your parent (send_message to <parent>) one message that begins with one of these three, then go on working without waiting for an answer:
-TIMER CHECK: finishing - what is left ends before the close.
-TIMER CHECK: splitting - you start agents of your own for what is left, and it then ends before the close.
-TIMER CHECK: propose split - what is done, what is left, and the shares to cut it into; your parent sends the shares you do not keep.
-</system-reminder>`;
-
-// The sentence of the close text that holds `<below>`; it is left out when no run is open below the child.
-const CLOSE_BELOW_SENTENCE = ' Agents of yours still run: <below>. An item one of them still works on is not an item left: put its piece under "the agents of yours that still run", and leave it out of "the items left" and of the shares. Start no agent for what they send you after this message.';
-const CLOSE_TEXT = `<system-reminder>
-Subagent timer: this run has gone <close> minutes and closes now. Start no new item. Leave the file you are in so that it can be read. Then send your parent (send_message to <parent>) the message whose first line begins RETURN timeout: the items done, with their files; the items left; the shares the rest is cut into; the agents of yours that still run, with their pieces.${CLOSE_BELOW_SENTENCE} Then end your turn. What is left comes back as smaller pieces.
-</system-reminder>`;
-
-// The call sentence of the overdue text. With open runs below the child, BELOW_SENTENCE (which holds `<below>`) takes its place.
-const CALL_SENTENCE = ' Call interrupt_agent for <child>.';
-const BELOW_SENTENCE = ' Agents below it still run: <below>. <child> stays open while one of them runs, and interrupt_agent for <child> does not stop them: call interrupt_agent for the agents below it first. While <child> is idle, interrupt_agent for it stops nothing, and the stop notices of those agents start a turn of it. When list_agents shows <child> running, call interrupt_agent for <child>.';
-// The send sentence of the overdue text. When the timer's close message already went to the parent's own run, CLOSED_SEND_SENTENCE takes its place.
-const SEND_SENTENCE = ' and send them at your next subagent call.';
-const CLOSED_SEND_SENTENCE = ' and send them to your parent in a message that begins RETURN. The timer closed your own run: start no agent for them.';
-const OVERDUE_TEXT = `<system-reminder>
-Subagent timer: your agent <child> has run <overdue> minutes and its run has not ended.${CALL_SENTENCE} Then cut what <child> had left into two or more pieces, from its file and the end of its log,${SEND_SENTENCE}
-</system-reminder>`;
-  return { START_NOTICE_TEXT, THINK_TEXT, CLOSE_BELOW_SENTENCE, CLOSE_TEXT, CALL_SENTENCE, BELOW_SENTENCE, SEND_SENTENCE, CLOSED_SEND_SENTENCE, OVERDUE_TEXT };
-})();
+const EXPORT_NAMES = ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT', 'CLAUDE_CODE', 'MIN', 'fill', 'fmtMin'];
 
 // Every text a Claude Code session reads: the 8 keys, the moments and the three reloads.
 const claudeCodeTexts = (mod) => [
@@ -103,14 +67,13 @@ const claudeCodeTexts = (mod) => [
 
 // ---- the exports ----------------------------------------------------------------------------------------------------------------
 
-test('H1 the module exports MIN, fmtMin, fill, DSH, CLAUDE_CODE, CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT, each of the kind its words give (:269-272, :290-309)', async () => {
+test('H1 the module exports MIN, fmtMin, fill, CLAUDE_CODE, CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT, each of the kind its words give (:269-272, :290-309)', async () => {
   const mod = await load();
   const missing = EXPORT_NAMES.filter((name) => !(name in mod));
   assert.deepEqual(missing, []);
   assert.equal(typeof mod.MIN, 'number');
   assert.equal(typeof mod.fmtMin, 'function');
   assert.equal(typeof mod.fill, 'function');
-  assert.equal(typeof mod.DSH, 'object');
   assert.equal(typeof mod.CLAUDE_CODE, 'object');
   for (const name of ['CC_MOMENTS', 'CC_RELOAD', 'CC_RELOAD_NO_SPEC', 'CC_RELOAD_AGENT']) assert.equal(typeof mod[name], 'string', name);
 });
@@ -140,7 +103,7 @@ test('H3b fmtMin rounds a fraction of a minute to 2 decimals and writes a whole 
 
 // The keys of the one regular expression of :269. Each key gets its own test, so that a key the code lacks is named: the old `fill` of
 // 49b33be:84 had six keys and no `caller`.
-const FILL_KEYS = ['think', 'close', 'overdue', 'parent', 'child', 'below', 'caller', 'plan', 'specs'];
+const FILL_KEYS = ['think', 'close', 'parent', 'child', 'below', 'caller', 'plan', 'specs'];
 for (const key of FILL_KEYS) {
   test(`H4a fill puts the value of vars.${key} where the text holds <${key}> (:269)`, async () => {
     const { fill } = await load();
@@ -148,12 +111,12 @@ for (const key of FILL_KEYS) {
   });
 }
 
-test('H4b fill with all nine keys at once gives each its own value (distinct values: a value copied to the wrong key shows)', async () => {
+test('H4b fill with all eight keys at once gives each its own value (distinct values: a value copied to the wrong key shows)', async () => {
   const { fill } = await load();
-  const vars = { think: 'T1', close: 'C2', overdue: 'O3', parent: 'P4', child: 'K5', below: 'B6', caller: 'L7', plan: 'P8', specs: 'S9' };
+  const vars = { think: 'T1', close: 'C2', parent: 'P3', child: 'K4', below: 'B5', caller: 'L6', plan: 'P7', specs: 'S8' };
   assert.equal(
-    fill('<think>|<close>|<overdue>|<parent>|<child>|<below>|<caller>|<plan>|<specs>', vars),
-    'T1|C2|O3|P4|K5|B6|L7|P8|S9',
+    fill('<think>|<close>|<parent>|<child>|<below>|<caller>|<plan>|<specs>', vars),
+    'T1|C2|P3|K4|B5|L6|P7|S8',
   );
 });
 
@@ -168,7 +131,7 @@ test('H4d fill fills every place of a key, not the first alone (:269, the /g fla
   assert.equal(fill('<child> then <child>, <caller> and <caller>', { child: 'a1', caller: 'b2' }), 'a1 then a1, b2 and b2');
 });
 
-test('H4e a <name> that is no key of fill stays, also when vars holds it (the regular expression lists the nine)', async () => {
+test('H4e a <name> that is no key of fill stays, also when vars holds it (the regular expression lists the eight)', async () => {
   const { fill } = await load();
   assert.equal(fill('<other> <system-reminder> <think>', { other: 'X', 'system-reminder': 'Y', think: 'T' }), '<other> <system-reminder> T');
 });
@@ -189,48 +152,12 @@ test('H4h fill fills the texts of the module: the Claude Code stopped text with 
   const { fill, CLAUDE_CODE } = await load();
   const filled = fill(CLAUDE_CODE.STOPPED_TEXT, { parent: 'agent-lead-1', child: 'agent-child-1' });
   assert.equal(filled, STOPPED_TEXT.replaceAll('<parent>', 'agent-lead-1').replaceAll('<child>', 'agent-child-1'));
-  assert.doesNotMatch(filled, /<(think|close|overdue|parent|child|below|caller)>/);
-});
-
-// ---- DSH: the words of today -----------------------------------------------------------------------------------------------------
-
-test('H5a DSH has the 9 keys of :270 and no other', async () => {
-  const { DSH } = await load();
-  assert.deepEqual(Object.keys(DSH).sort(), [...DSH_KEYS].sort());
-});
-
-for (const key of DSH_KEYS) {
-  test(`H5b DSH.${key} equals lines 53-78 of 49b33be's subagent-timer.mjs word for word (:270 "moved word for word"; spec R8, last sentence)`, async () => {
-    const { DSH } = await load();
-    assert.equal(DSH[key], DSH_TODAY[key]);
-  });
-}
-
-test('H5c DSH equals lines 53-78 of `git show 49b33be:skills/agent-swarm/cordis/subagent-timer.mjs`, run out of git, word for word (row HA; skipped where the repository has no such commit)', async (t) => {
-  const { DSH } = await load();
-  let source;
-  try {
-    source = execFileSync('git', ['show', '49b33be:skills/agent-swarm/cordis/subagent-timer.mjs'], { cwd: HERE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch (error) {
-    t.skip(`git show 49b33be failed here (${error.code ?? error.status ?? error.message}): the repository has no such commit, or git cannot run`);
-    return;
-  }
-  const lines = source.split(/\r?\n/).slice(52, 78).join('\n');
-  const fromGit = new Function(`${lines}\nreturn { ${DSH_KEYS.join(', ')} };`)();
-  assert.deepEqual({ ...DSH }, fromGit);
-  assert.deepEqual(fromGit, DSH_TODAY, 'the words this file holds differ from git\'s lines 53-78');
-});
-
-test('H5d the sentences the DSH timer swaps are in the texts it swaps them in: CLOSE_BELOW_SENTENCE in CLOSE_TEXT, CALL_SENTENCE and SEND_SENTENCE in OVERDUE_TEXT (49b33be:64-77)', async () => {
-  const { DSH } = await load();
-  assert.ok(DSH.CLOSE_TEXT.includes(DSH.CLOSE_BELOW_SENTENCE), 'DSH.CLOSE_TEXT lacks DSH.CLOSE_BELOW_SENTENCE');
-  assert.ok(DSH.OVERDUE_TEXT.includes(DSH.CALL_SENTENCE), 'DSH.OVERDUE_TEXT lacks DSH.CALL_SENTENCE');
-  assert.ok(DSH.OVERDUE_TEXT.includes(DSH.SEND_SENTENCE), 'DSH.OVERDUE_TEXT lacks DSH.SEND_SENTENCE');
+  assert.doesNotMatch(filled, /<(think|close|parent|child|below|caller)>/);
 });
 
 // ---- CLAUDE_CODE: the 8 keys and their words -------------------------------------------------------------------------------------
 
-test('H6a CLAUDE_CODE has 7 of the 14 keys of :272 and MARKS_TEXT (:734), and no other (no START_NOTICE_TEXT: :271 "There is no start notice"; no text of an overdue mark)', async () => {
+test('H6a CLAUDE_CODE has 7 of the 14 keys of :272 and MARKS_TEXT (:734), and no other (no START_NOTICE_TEXT: :271 "There is no start notice")', async () => {
   const { CLAUDE_CODE } = await load();
   assert.equal(CLAUDE_CODE_KEYS.length, 8);
   assert.deepEqual(Object.keys(CLAUDE_CODE).sort(), [...CLAUDE_CODE_KEYS].sort());
@@ -261,15 +188,15 @@ test('H6e CC_RELOAD_AGENT equals its words in shared part 1 (:309)', async () =>
   assert.equal(text, CC_RELOAD_AGENT);
 });
 
-test('H6f CLOSE_TEXT and CLOSE_TEXT_MAIN hold CLOSE_BELOW_SENTENCE, which HB takes out with replace (:277); CLOSE_BELOW_SENTENCE is DSH\'s sentence word for word (:274)', async () => {
-  const { CLAUDE_CODE, DSH } = await load();
+test('H6f CLOSE_TEXT and CLOSE_TEXT_MAIN hold CLOSE_BELOW_SENTENCE, which HB takes out with replace (:277); CLOSE_BELOW_SENTENCE is its words in shared part 1 (:274)', async () => {
+  const { CLAUDE_CODE } = await load();
   for (const key of ['CLOSE_TEXT', 'CLOSE_TEXT_MAIN']) {
     const text = CLAUDE_CODE[key];
     assert.ok(text.includes(CLAUDE_CODE.CLOSE_BELOW_SENTENCE), `${key} lacks CLOSE_BELOW_SENTENCE`);
     const without = text.replace(CLAUDE_CODE.CLOSE_BELOW_SENTENCE, '');
     assert.ok(!without.includes('<below>'), `${key} without the sentence still holds <below>`);
   }
-  assert.equal(CLAUDE_CODE.CLOSE_BELOW_SENTENCE, DSH.CLOSE_BELOW_SENTENCE);
+  assert.equal(CLAUDE_CODE.CLOSE_BELOW_SENTENCE, CLOSE_BELOW_SENTENCE);
 });
 
 test('H6i MARKS_TEXT holds <think> once and <close> once, and fill with the two fills both, as the marks of the user: 10 and 20 minutes, a fraction 0.5, and the 1.5 that fmtMin writes for 90_000 ms (:734-735)', async () => {
@@ -280,32 +207,33 @@ test('H6i MARKS_TEXT holds <think> once and <close> once, and fill with the two 
   assert.equal(text.split('<close>').length - 1, 1, '<close> is in MARKS_TEXT once');
   assert.equal(fill(text, { think: fmtMin(600_000), close: fmtMin(1_200_000) }), filledLine(10, 20));
   assert.equal(fill(text, { think: fmtMin(30_000), close: fmtMin(90_000) }), filledLine(0.5, 1.5));
-  assert.doesNotMatch(fill(text, { think: '7', close: '9' }), /<(think|close|overdue|parent|child|below|caller)>/);
+  assert.doesNotMatch(fill(text, { think: '7', close: '9' }), /<(think|close|parent|child|below|caller)>/);
   assert.equal(fill(text, { think: '7' }), filledLine(7, '<close>'), 'a key absent from vars stays, the other is filled');
 });
 
-test('H6h the Claude Code texts have no <system-reminder> tag (:271); control: the DSH text of the same job has them', async () => {
-  const dshLines = DSH_TODAY.THINK_TEXT.split('\n');
-  assert.equal(dshLines[0], '<system-reminder>', 'control: the lookup finds the opening tag in the DSH think text');
-  assert.equal(dshLines.at(-1), '</system-reminder>', 'control: the lookup finds the closing tag in the DSH think text');
+test('H6h the Claude Code texts have no <system-reminder> tag (:271); control: the lookup finds the tags in a text that has them', async () => {
+  const tag = /<\/?system-reminder>/;
+  const tagged = '<system-reminder>\nAgent timer: a text with the tags.\n</system-reminder>'.split('\n');
+  assert.match(tagged[0], tag, 'control: the lookup finds the opening tag');
+  assert.match(tagged.at(-1), tag, 'control: the lookup finds the closing tag');
   const mod = await load();
-  const hits = claudeCodeTexts(mod).filter(([, text]) => /<\/?system-reminder>/.test(text)).map(([name]) => name);
+  const hits = claudeCodeTexts(mod).filter(([, text]) => tag.test(text)).map(([name]) => name);
   assert.deepEqual(hits, []);
 });
 
-// ---- a Claude Code text holds no name of DSH --------------------------------------------------------------------------------------
+// ---- a Claude Code text holds no foreign name --------------------------------------------------------------------------------------
 
-test('H7a dshHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in the DSH texts', async () => {
+test('H7a foreignHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT among them, :739), CC_MOMENTS, CC_RELOAD, CC_RELOAD_NO_SPEC and CC_RELOAD_AGENT (row HA; spec R8); control: the same lookup finds send_message and interrupt_agent in a text that names them', async () => {
   // control, before the module is loaded: the lookup is no blind one
-  const think = dshHits(DSH_TODAY.THINK_TEXT);
+  const think = foreignHits('Send your parent (send_message to <parent>) one message that begins with one of these three.');
   assert.ok(think.some((hit) => hit.names.includes('send_message')), `control: no hit of send_message in ${JSON.stringify(think)}`);
-  const overdue = dshHits(DSH_TODAY.OVERDUE_TEXT);
-  assert.ok(overdue.some((hit) => hit.names.includes('interrupt_agent')), `control: no hit of interrupt_agent in ${JSON.stringify(overdue)}`);
+  const interrupt = foreignHits('Call interrupt_agent for <child>.');
+  assert.ok(interrupt.some((hit) => hit.names.includes('interrupt_agent')), `control: no hit of interrupt_agent in ${JSON.stringify(interrupt)}`);
   const mod = await load();
   const texts = claudeCodeTexts(mod);
   assert.equal(texts.length, 12);
   assert.ok(texts.some(([name]) => name === 'CLAUDE_CODE.MARKS_TEXT'), 'MARKS_TEXT is among the texts looked at');
-  const found = texts.map(([name, text]) => ({ name, hits: dshHits(text) })).filter((x) => x.hits.length > 0);
+  const found = texts.map(([name, text]) => ({ name, hits: foreignHits(text) })).filter((x) => x.hits.length > 0);
   assert.deepEqual(found, []);
 });
 
@@ -313,23 +241,23 @@ test('H7a dshHits gives [] on each Claude Code text: the 8 keys (MARKS_TEXT amon
 // are its own inputs (10 and 20 minutes, a fraction); the defaults come from the reader's DEFAULTS, no mark is a figure of the test's own.
 const filledLine = (think, close) => MARKS_TEXT.replace('<think>', String(think)).replace('<close>', String(close));
 
-test('H7b dshHits gives [] on MARKS_TEXT filled with the marks of the reader\'s defaults, and with 10 and 20 minutes (:739 "the two texts with the filled line"); control: the same lookup finds a name in a line that holds one', async () => {
-  assert.notDeepEqual(dshHits(`${filledLine(10, 20)} Use send_message to tell the parent.`), [], 'control: the lookup finds send_message');
+test('H7b foreignHits gives [] on MARKS_TEXT filled with the marks of the reader\'s defaults, and with 10 and 20 minutes (:739 "the two texts with the filled line"); control: the same lookup finds a name in a line that holds one', async () => {
+  assert.notDeepEqual(foreignHits(`${filledLine(10, 20)} Use send_message to tell the parent.`), [], 'control: the lookup finds send_message');
   const { CLAUDE_CODE, fill, fmtMin, MIN } = await load();
   assert.equal(typeof CLAUDE_CODE.MARKS_TEXT, 'string', 'CLAUDE_CODE.MARKS_TEXT is not a text');
   for (const [think, close] of [[DEFAULTS.check_minutes, DEFAULTS.close_minutes], [10, 20], [0.5, 90]]) {
     const line = fill(CLAUDE_CODE.MARKS_TEXT, { think: fmtMin(think * MIN), close: fmtMin(close * MIN) });
-    assert.deepEqual(dshHits(line), [], `marks ${think} and ${close}`);
+    assert.deepEqual(foreignHits(line), [], `marks ${think} and ${close}`);
   }
 });
 
 // ---- no mark in an export; the objects are frozen ------------------------------------------------------------------------------------
 
-// The numbers of the three marks, taken from the reader's DEFAULTS (minutes, and the same in ms): a text that holds one of them as a
+// The numbers of the two marks, taken from the reader's DEFAULTS (minutes, and the same in ms): a text that holds one of them as a
 // figure holds a mark; the marks come through `fill`, from the user's setting (:268, spec R18).
-const MARK_FIGURES = ['check_minutes', 'close_minutes', 'overdue_minutes'].flatMap((key) => [DEFAULTS[key], DEFAULTS[key] * 60_000]);
+const MARK_FIGURES = ['check_minutes', 'close_minutes'].flatMap((key) => [DEFAULTS[key], DEFAULTS[key] * 60_000]);
 const markFigure = new RegExp(`(?<![\\d,.])(?:${MARK_FIGURES.join('|')})(?![\\d,])`);
-const MARK_NAME = /^(?:thinkMs|closeMs|overdueMs|check_minutes|close_minutes|overdue_minutes|\w*MARKS?\w*)$/i;
+const MARK_NAME = /^(?:thinkMs|closeMs|check_minutes|close_minutes|\w*MARKS?\w*)$/i;
 /**
  * True when a value holds a mark as a number (:739 "No export and no text holds a mark as a number"): a number equal to a default mark (minutes
  * or ms), a text with such a figure, an object with a mark's name as a key over a number or an object, or one that holds one. A name that
@@ -346,11 +274,11 @@ function holdsMark(value) {
   return false;
 }
 
-test('H8a no export holds a mark as a number (:739; :268 "The marks are not in it"): no export, and no key inside one, gives a default mark\'s minutes or ms as a number or sits under a mark\'s name as a number or an object, and every value of DSH and CLAUDE_CODE is a string (a key named MARKS_TEXT over a text is no mark); control: holdsMark finds each of them in a stand-in', async () => {
-  assert.equal(MARK_FIGURES.length, 6);
+test('H8a no export holds a mark as a number (:739; :268 "The marks are not in it"): no export, and no key inside one, gives a default mark\'s minutes or ms as a number or sits under a mark\'s name as a number or an object, and every value of CLAUDE_CODE is a string (a key named MARKS_TEXT over a text is no mark); control: holdsMark finds each of them in a stand-in', async () => {
+  assert.equal(MARK_FIGURES.length, 4);
   assert.ok(holdsMark(1_800_000), 'control: a mark in ms');
   assert.ok(holdsMark({ thinkMs: 5 }), 'control: a mark\'s name as a key');
-  assert.ok(holdsMark({ inner: { x: 70 } }), 'control: a mark in a nested value');
+  assert.ok(holdsMark({ inner: { x: 60 } }), 'control: a mark in a nested value');
   assert.ok(!holdsMark(60_000), 'control: MIN is no mark');
   assert.ok(holdsMark({ MARKS_TEXT: 'closed at 60 minutes' }), 'control: a text under a mark\'s name that holds a mark\'s figure');
   assert.ok(holdsMark({ thinkMs: { x: 1 } }), 'control: a mark\'s name over an object');
@@ -360,25 +288,22 @@ test('H8a no export holds a mark as a number (:739; :268 "The marks are not in i
   const mod = await load();
   const found = Object.entries(mod).filter(([name, value]) => holdsMark({ [name]: value })).map(([name]) => name);
   assert.deepEqual(found, []);
-  for (const object of [mod.DSH, mod.CLAUDE_CODE]) {
-    const notText = Object.entries(object).filter(([, value]) => typeof value !== 'string').map(([key]) => key);
-    assert.deepEqual(notText, []);
-  }
+  const notText = Object.entries(mod.CLAUDE_CODE).filter(([, value]) => typeof value !== 'string').map(([key]) => key);
+  assert.deepEqual(notText, []);
 });
 
-test('H8b no text holds a default mark as a figure (30, 60, 70 minutes or their ms); control: the lookup finds one in "closed at 60 minutes"', async () => {
-  assert.equal(MARK_FIGURES.length, 6);
+test('H8b no text holds a default mark as a figure (30, 60 minutes or their ms); control: the lookup finds one in "closed at 60 minutes"', async () => {
+  assert.equal(MARK_FIGURES.length, 4);
   assert.match('closed at 60 minutes', markFigure, 'control: the lookup misses a mark');
-  assert.match('closes at 4200000', markFigure, 'control: the lookup misses a mark in ms');
+  assert.match('closes at 3600000', markFigure, 'control: the lookup misses a mark in ms');
   const mod = await load();
-  const texts = [...claudeCodeTexts(mod), ...Object.entries(mod.DSH).map(([key, text]) => [`DSH.${key}`, text])];
-  const found = texts.filter(([, text]) => markFigure.test(text)).map(([name]) => name);
+  const found = claudeCodeTexts(mod).filter(([, text]) => markFigure.test(text)).map(([name]) => name);
   assert.deepEqual(found, []);
 });
 
-test('H8c DSH and CLAUDE_CODE are frozen (:268 "every object frozen"); a write, an added key and a delete throw and change nothing', async () => {
-  const { DSH, CLAUDE_CODE } = await load();
-  for (const [name, object] of [['DSH', DSH], ['CLAUDE_CODE', CLAUDE_CODE]]) {
+test('H8c CLAUDE_CODE is frozen (:268 "every object frozen"); a write, an added key and a delete throw and change nothing', async () => {
+  const { CLAUDE_CODE } = await load();
+  for (const [name, object] of [['CLAUDE_CODE', CLAUDE_CODE]]) {
     assert.ok(Object.isFrozen(object), `${name} is not frozen`);
     const key = Object.keys(object)[0];
     const before = object[key];
@@ -390,11 +315,11 @@ test('H8c DSH and CLAUDE_CODE are frozen (:268 "every object frozen"); a write, 
   }
 });
 
-test('H8d every export that is an object is frozen, and DSH and CLAUDE_CODE are among them (:268 "every object frozen")', async () => {
+test('H8d every export that is an object is frozen, and CLAUDE_CODE is among them (:268 "every object frozen")', async () => {
   const mod = await load();
   const objects = Object.entries(mod).filter(([, value]) => value !== null && typeof value === 'object');
   const names = objects.map(([name]) => name);
-  assert.ok(names.includes('DSH') && names.includes('CLAUDE_CODE'), `the objects among the exports are ${JSON.stringify(names)}`);
+  assert.ok(names.includes('CLAUDE_CODE'), `the objects among the exports are ${JSON.stringify(names)}`);
   const loose = objects.filter(([, value]) => !Object.isFrozen(value)).map(([name]) => name);
   assert.deepEqual(loose, []);
 });

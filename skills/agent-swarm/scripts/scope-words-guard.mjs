@@ -1,5 +1,4 @@
-// scope-words-guard.mjs - PostToolUse command hook (write, edit) in Claude Code's format, run by DSH through its Claude
-// Code hooks bridge (~\.dsh\hooks\hooks.json).
+// scope-words-guard.mjs - PostToolUse command hook (write, edit) in Claude Code's format.
 //
 // After a write or an edit of a plan or a spec of the skill agent-swarm (a file PLAN.md or SPEC-<id>.md in a
 // folder plan\<name>\) it reads the file and answers with the lines that hold a word of WORDS: a word that claims a

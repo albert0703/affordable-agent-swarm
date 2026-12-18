@@ -2,12 +2,14 @@
 // step, a requirement and a rule (writeItems of plan-lib.mjs). In-process, no child process.
 //   R1  the plan template and the spec template read word for word as the spec gives them;
 //   R2  K12 and K13 print the texts that name the reader, caller or invariant, and the items for his word as the reason are gone;
-//   R3  K14: a row whose Reason changed and whose Step did not, since the last `rows` record, gives one item at the row's line;
+//   R3  K14: a row whose Reason changed and whose Step did not, since the last `rows` record, gives one item at the row's line, with the
+//       text SPEC-3.md R10 gives, the `#` of the row for <n> (the cases below call writeItems with the `rows` they hand it);
 //   R4  K15: a filled Steps row with an empty Reason cell gives one item at the row's line, in a Steps table of the template's header;
 //   K11 (stays as it is): a step in work whose block has no `Path:` line gives one item at the heading's line.
 // A test that checks that nothing is given finds the same thing in a control that gives it, or sits beside a test that does.
 // Not tested here: the record `{ event: 'rows' }` that planWriteAnswer reads and appends (piece 2 tests it), the text of hook B's
-// reviewer task, and the old tests that held the old header or text (piece 2 changes them).
+// reviewer task, and the old tests that held the old header or text (piece 2 changes them). K14 at hook C, at a plan write with no agent
+// launched for the step, is the test `K14 catch, the run` of plan-design2.test.mjs.
 // Run: node --test plan-reason.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,7 +92,8 @@ const SPEC_TEMPLATE_LINES = [
 const K11_TEXT = (n) => `the block of step ${n} has no \`Path:\` line: the goal > its part > the unit of this step > the file in hand.`;
 const K12_TEXT = (ids) => `${ids} give no reason: a requirement says, after \`because\`, the reader, caller or invariant that needs it.`;
 const K13_TEXT = (k, numbers) => `${k} rule(s) with no \`because\`: line(s) ${numbers}. A rule says, after \`because\`, how the system runs that makes it hold: input -> current behavior -> reader or caller.`;
-const K14_TEXT = (n) => `step ${n}: the Reason changed and the Step did not since the last write. A step kept under a new reason makes the reason an excuse: drop the step and reply with the reason before a new one.`;
+/** K14's text, as SPEC-3.md R10 gives it, word for word; `n` is the `#` of the row. */
+const K14_TEXT = (n) => `step ${n}: the Reason changed and the Step did not since the last write. Name in your reply what changed the Reason. The human rejected the old reason or its step: drop the step, since a step kept under a new reason makes the reason an excuse, and reply with the reason before a new one. Otherwise: keep the step when it follows from the new Reason, and say why it does.`;
 const K15_TEXT = (n) => `step ${n} has no reason: the Reason cell says input -> current behavior -> reader or caller.`;
 
 // ---- builders ----------------------------------------------------------------------------------------------------------
@@ -272,7 +275,7 @@ const rec = (n, reason, step) => ({ n, reason, step });
 const withRows = (cells) => plan({ rows: cells.map(([n, reason, step]) => row(n, reason, step)) });
 const k14 = (text, rows) => planKey(text, 'K14', { specs: [], rows });
 
-test('R3 K14: a row whose # is in the last record with a non-empty reason, whose reason differs and whose step is the same, gives one item at its line', () => {
+test('R3 K14: a row whose # is in the last record with a non-empty reason, whose reason differs and whose step is the same, gives one item at its line, with the text of R10 and the row\'s own # in it', () => {
   const CASES = [
     // [name, the last record, the rows of the plan, the # that get an item]
     ['one row swapped', [rec('1', 'old reason one', 'unit one')], [['1', 'new reason one', 'unit one']], ['1']],
@@ -285,6 +288,11 @@ test('R3 K14: a row whose # is in the last record with a non-empty reason, whose
     ['rows are matched by #, not by position', [rec('2', 'old reason two', 'unit two'), rec('1', 'reason one', 'unit one')],
       [['1', 'reason one', 'unit one'], ['2', 'new reason two', 'unit two']], ['2']],
     ['spaces in the step are no change of the step', [rec('1', 'old reason one', 'unit one')], [['1', 'new reason one', ' unit   one  ']], ['1']],
+    // The text carries the # of the row, not its position in the table: a # of 8a at the second place reads `step 8a`, not `step 2`.
+    ['the # in the text is the row\'s own, a kept row before it', [rec('7', 'reason seven', 'unit seven'), rec('8a', 'old reason eight', 'unit eight')],
+      [['7', 'reason seven', 'unit seven'], ['8a', 'new reason eight', 'unit eight']], ['8a']],
+    ['two swapped rows with # that are no positions: each item names its own #', [rec('7', 'old reason seven', 'unit seven'), rec('8a', 'old reason eight', 'unit eight')],
+      [['7', 'new reason seven', 'unit seven'], ['8a', 'new reason eight', 'unit eight']], ['7', '8a']],
   ];
   for (const [name, record, cells, expected] of CASES) {
     const text = withRows(cells);

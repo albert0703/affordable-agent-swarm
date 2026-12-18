@@ -5,7 +5,7 @@
 //   --transcript FILE  read this file; else the id (the first argument, else CLAUDE_CODE_SESSION_ID) names
 //                      <CLAUDE_CONFIG_DIR, else ~\.claude>\projects\<folder>\<id>.jsonl; a start of 8 characters or more may stand for the id
 //   --agent ID         read <the session file's folder>\<its name>\subagents\agent-<ID>.jsonl in place of the session's file
-//   --top              taken, changes no output (a call written for dump-session.cjs runs here)
+//   --top              taken, changes no output
 //   --human            his typed messages (kind human; those typed while work was running too; no slash command of Claude Code itself,
 //                      no text of the harness, no message another session sent) and his answers to a question box (kind answer) alone, each whole
 //   --last N           the last N of what the other flags select
@@ -153,7 +153,7 @@ function select(records, opt) {
 }
 
 const timeOf = (rec) => (rec.timestamp === undefined || rec.timestamp === null || rec.timestamp === '' ? '-' : typeof rec.timestamp === 'string' ? rec.timestamp : JSON.stringify(rec.timestamp));
-// A text over CUT characters ends ` … (<its length> characters; --full shows all)` after its first CUT, as dump-session.cjs does.
+// A text over CUT characters ends ` … (<its length> characters; --full shows all)` after its first CUT.
 const cut = (s, whole) => (whole || s.length <= CUT ? s : `${s.slice(0, CUT)} … (${s.length} characters; --full shows all)`);
 
 function main() {

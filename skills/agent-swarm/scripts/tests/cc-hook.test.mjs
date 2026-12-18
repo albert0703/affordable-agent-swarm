@@ -2,7 +2,7 @@
 // (spec M2, M13 and B5; the interface is "The front script" of the plugin design in the plan folder).
 // Four kinds of test:
 //   S1-S6  per hook script: a Claude Code payload through `cc-hook.mjs <file name>` gives the stdout, stderr and exit code that the
-//          script gives, run directly, for the same payload in DSH's form; the script's output is not empty (the payload makes it act).
+//          script gave at 15b2fef, written out here as a literal (the payload makes the script act: the output is not empty).
 //          The payloads are the ones of the trial runs of Claude Code in fixtures\cc-hook-payloads.jsonl; where no trial payload makes a
 //          script act (S2, S5, S6), the test says which fields of a trial payload it replaces.
 //   C1-C10 per change of the payload (tool_name, session_id, tool_input), H1-H2 the hand-on of stdout, stderr and exit code,
@@ -11,15 +11,15 @@
 //          each of the six hook scripts; the probe records the stdin it got and answers with the stdout, stderr and exit code the
 //          test sets (or ends itself by a signal).
 //   A1-A8  `agent-type` (A3n, A4 and A5, which held the reading of the prompt's first line, are out: row TI), M0-M2 `map` (M0: the file claude-code.md is out).
-//   Row HD (the hooks design "Cut into pieces", the settings design "The cut"), at the end of the file: W1-W3 harness, the error line and hooks.json;
+//   Row HD (the hooks design "Cut into pieces", the settings design "The cut"), at the end of the file: W1-W3 the field `harness` that `translate` no longer writes, the error line and hooks.json;
 //   T1-T7 the timer's arguments; B1-B16 `agent-type`'s model, effort, additionalContext, deny and caller line; N1-N3 `moments`; R1-R4, RE1 `reload`;
-//   M3-M8 `map`'s problems; D1 DSH names in the prints.
+//   M3-M8 `map`'s problems; D1 foreign names in the prints.
 //   Rows HG and TI (the hooks design «After the six pieces», parts "Lines above that a ruling replaces" and "The timer's minutes in the start texts
 //   (row HG), and the map out"; the text design row TI): `moments` prints CC_MOMENTS, a blank line and the filled line of the timer's minutes
 //   (N1, N2, N4-N6); `map` prints the settings' problems as `systemMessage` and no `additionalContext` (M0, M1, M3, M4); `agent-type` takes
 //   the type from `subagent_type` alone (A1-A8); S2, S3, C9 and A8 hold the rulings of the same part (UserPromptSubmit gives no byte, the guard's
-//   refusal names Agent and CC_TEMPLATE, `translate` adds `harness`, an agent's call gets the caller line).
-// Run: node --test scripts\tests\cc-hook.test.mjs   (DSH_HOME at the repository root: the tests set it for the scripts they start)
+//   refusal names Agent and CC_TEMPLATE, `translate` adds no `harness`, an agent's call gets the caller line).
+// Run: node --test scripts\tests\cc-hook.test.mjs
 // The cases start node processes and wait for them, so the cases of this file run at the same time (the `suite` at the end of the file); the
 // work of a case that spawns lives in `node()`, which starts at most JOBS processes at once, and a run that two cases ask for is made once (`once`).
 import { suite, it, after } from 'node:test';
@@ -29,7 +29,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dshHits } from './dsh-names.mjs';
+import { foreignHits } from './foreign-names.mjs';
 import { readSettings, DEFAULTS } from '../settings.mjs';
 
 // The cases are collected here and run by `suite` at the end of the file.
@@ -39,7 +39,7 @@ const test = (name, fn) => cases.push([name, fn]);
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = resolve(HERE, '..');
 const SKILL_DIR = resolve(SCRIPTS, '..'); // `S`: skills\agent-swarm
-const ROOT = resolve(SKILL_DIR, '..', '..'); // the repository's root: DSH_HOME of the tests
+const ROOT = resolve(SKILL_DIR, '..', '..'); // the repository's root
 const FRONT = join(SCRIPTS, 'cc-hook.mjs');
 const HOOKS = ['plan-file.mjs', 'called-files.mjs', 'dispatch-guard.mjs', 'plan-dispatch.mjs', 'plan-write.mjs', 'scope-words-guard.mjs'];
 const TYPES = ['lead', 'designer', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
@@ -69,13 +69,13 @@ function tempRoot(prefix) {
 }
 
 /**
- * The environment of a hook run: the state folder of `w`, the clock, DSH_HOME at the repository's root, no session variable of this shell,
+ * The environment of a hook run: the state folder of `w`, the clock, no session variable of this shell,
  * and none of the machine's settings (CLAUDE_PLUGIN_OPTION_*, CLAUDE_CONFIG_DIR, AGENT_SWARM_SETTINGS: the start texts of rows HG hold the
  * timer's minutes, which the settings reader takes from them).
  */
 function envFor(w, extra = {}) {
-  const env = { ...process.env, DSH_HOME: ROOT, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node' };
-  for (const name of ['DSH_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_DATA', 'PLAN_FILE_STATE_DIR']) delete env[name];
+  const env = { ...process.env, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node' };
+  for (const name of ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_DATA', 'PLAN_FILE_STATE_DIR']) delete env[name];
   for (const name of Object.keys(env)) if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|AGENT_SWARM_SETTINGS$)/i.test(name)) delete env[name];
   if (w) env.PLAN_FILE_STATE_DIR = w.state;
   return { ...env, ...extra };
@@ -136,23 +136,20 @@ function mkWork() {
   };
   return w;
 }
-/** The two routes of one payload, each in a fresh work folder at the same paths: through `cc-hook.mjs <name>` and straight into the script. */
-async function bothRoutes(w, name, ccPayload, dshPayload, { setup } = {}) {
+/** One run of `cc-hook.mjs <name>` in a fresh work folder `w` (`setup` makes files in it first) with `payload` on stdin. */
+async function viaFront(w, name, payload, { setup } = {}) {
   requireFront();
   w.reset(setup);
-  const viaFront = await node(FRONT, [name], JSON.stringify(ccPayload), envFor(w), w.cwd);
-  w.reset(setup);
-  const direct = await node(join(SCRIPTS, name), [], JSON.stringify(dshPayload), envFor(w), w.cwd);
-  return { viaFront, direct };
+  return node(FRONT, [name], JSON.stringify(payload), envFor(w), w.cwd);
 }
 const summary = (r) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr });
-/** The script acts on the DSH-form payload (output not empty), and the Claude Code payload through the front script gives the same. */
-function assertSame({ viaFront, direct }, label) {
-  assert.equal(direct.status, 0, `${label}: the script, run directly, exited ${direct.status}: ${direct.stderr}`);
-  assert.notEqual(direct.stdout, '', `${label}: the script printed nothing for the DSH-form payload, so the payload does not make it act`);
-  assert.deepEqual(summary(viaFront), summary(direct), `${label}: through cc-hook.mjs and straight into the script`);
+/** The run exited 0 with nothing on stderr and printed `expected` as the one line of JSON the script gives, byte for byte. */
+function assertPrints(r, expected, label) {
+  assert.equal(r.status, 0, `${label}: exit ${r.status}: ${r.stderr}`);
+  assert.equal(r.stderr, '', `${label}: stderr`);
+  assert.equal(r.stdout, JSON.stringify(expected), `${label}: stdout`);
 }
-const contextOf = (stdout) => JSON.parse(stdout).hookSpecificOutput.additionalContext;
+const hookOutput = (hookEventName, additionalContext) => ({ hookSpecificOutput: { hookEventName, additionalContext } });
 
 // ---- the probe: a copy of the scripts folder whose six hook scripts record their stdin and answer as the test sets ----------
 const PROBE_SOURCE = `import { readFileSync, writeFileSync } from 'node:fs';
@@ -216,72 +213,66 @@ async function through(name, payload) {
 }
 /** `through` for each of the six hook scripts at the same time: the payloads they got, in the order of HOOKS. */
 const throughAll = (payload) => Promise.all(HOOKS.map((name) => through(name, payload)));
-const sessionOf = (payload) => `session-${payload.session_id}`;
 
-// ============================== S1-S6: the six hook scripts, a Claude Code payload against DSH's form ===========================
+// ============================== S1-S6: the six hook scripts, a Claude Code payload against what they gave at 15b2fef ============
 
-test('S1 plan-file.mjs: the UserPromptSubmit payload of a trial, through cc-hook.mjs, gives the stdout, stderr and exit code of the script run on DSH\'s form', async () => {
+test('S1 plan-file.mjs: the UserPromptSubmit payload of a trial, through cc-hook.mjs, gives the stdout of 15b2fef: the plan of the session made now, no spec beside it, the lines not filled in', async () => {
   const w = mkWork();
   const payload = { ...cc('r1-user-prompt'), cwd: w.cwd };
-  const dsh = { ...payload, session_id: sessionOf(payload) };
-  const routes = await bothRoutes(w, 'plan-file.mjs', payload, dsh);
-  assertSame(routes, 'plan-file.mjs');
-  assert.match(contextOf(routes.direct.stdout), /Plan of this session: .*PLAN\.md \(made now\)/, 'the script made the plan of the session');
+  const planFile = join(w.cwd, 'plan', payload.session_id.slice(0, 8), 'PLAN.md');
+  const text = `Plan of this session: ${planFile} (made now). No spec beside it.\nNot filled in, PLAN.md: lines 1, 4, 10, 12, 14, 15, 16, 20, 24.`;
+  assertPrints(await viaFront(w, 'plan-file.mjs', payload), hookOutput('UserPromptSubmit', text), 'plan-file.mjs');
 });
 
-test('S2 called-files.mjs: a UserPromptSubmit payload whose prompt is a dispatch of an implementer gives no byte through cc-hook.mjs (harness claude-code; the script on DSH\'s form acts), and a SubagentStart payload of a trial gives through cc-hook.mjs what the script gives on DSH\'s form', async () => {
+test('S2 called-files.mjs: a UserPromptSubmit payload whose prompt is a dispatch of an implementer gives no byte through cc-hook.mjs, and a SubagentStart payload of a trial gives the start text of 15b2fef (agent_type agent-swarm:agent-swarm-lead, and agent-swarm-lead)', async () => {
   const w = mkWork();
   // No trial prompt starts with `agent-swarm: <type>`, so the prompt of the trial line r1-user-prompt is replaced by one that does.
   const prompt = 'agent-swarm: implementer\nPiece: whole — a fixture\nTask: do the thing';
   const ups = { ...cc('r1-user-prompt'), prompt, cwd: w.cwd };
-  const upsRoutes = await bothRoutes(w, 'called-files.mjs', ups, { ...ups, session_id: sessionOf(ups) });
-  // the hooks design «After the six pieces», "Lines above that a ruling replaces": for a payload with harness claude-code, called-files.mjs prints
-  // no byte at UserPromptSubmit. Control: the same prompt in DSH's form (no harness) makes the script act.
-  assert.equal(upsRoutes.direct.status, 0, `the script, run directly, exited ${upsRoutes.direct.status}: ${upsRoutes.direct.stderr}`);
-  assert.match(contextOf(upsRoutes.direct.stdout), /you are an implementer[\s\S]*references[\\/]implementer\.md/, 'control: the script acts on the DSH-form payload');
-  assert.deepEqual(summary(upsRoutes.viaFront), { status: 0, stdout: '', stderr: '' }, 'called-files.mjs on UserPromptSubmit through cc-hook.mjs');
+  // the hooks design «After the six pieces», "Lines above that a ruling replaces": called-files.mjs prints no byte at UserPromptSubmit.
+  assert.deepEqual(summary(await viaFront(w, 'called-files.mjs', ups)), { status: 0, stdout: '', stderr: '' }, 'called-files.mjs on UserPromptSubmit through cc-hook.mjs');
   // The trial's agent_type `agent-swarm:agent-swarm-lead` is the form of the plugin design's change of called-files.mjs; the form `agent-swarm-lead`
-  // (agent_type replaced) is the one the script takes before that change, and its text names the agent id of the payload.
+  // (agent_type replaced) is the one the script takes before that change. The transcript of the trial is not on this machine, so line 3 is the command.
   const start = cc('r1-subagent-start');
   for (const agentType of [start.agent_type, 'agent-swarm-lead']) {
     const payload = { ...start, agent_type: agentType, cwd: w.cwd };
-    const dsh = { ...payload, session_id: payload.agent_id };
-    const routes = await bothRoutes(w, 'called-files.mjs', payload, dsh);
-    assert.deepEqual(summary(routes.viaFront), summary(routes.direct), `called-files.mjs on SubagentStart, agent_type ${agentType}`);
-    if (agentType === 'agent-swarm-lead') {
-      assertSame(routes, 'called-files.mjs on SubagentStart, agent_type agent-swarm-lead');
-      assert.ok(contextOf(routes.direct.stdout).includes(payload.agent_id), 'the text names the agent id');
-    }
+    const id8 = payload.agent_id.slice(0, 8);
+    const text = [
+      `agent-swarm: you are a lead. Your agent id is ${payload.agent_id}. Your note file is lead-${id8}.md, in the folder of the PLAN.md your Piece: line names.`,
+      `Your plan: ${join(w.cwd, 'plan', id8, 'PLAN.md')}. The spec of a step is a file SPEC-<id>.md beside it, by the template the plan names.`,
+      `The human's last 10 messages: run node "${join(SCRIPTS, 'dump-transcript.cjs')}" --transcript "${payload.transcript_path}" --human --last 10`,
+      `The main session's transcript: ${payload.transcript_path}. Give it to dump-transcript.cjs with --transcript.`,
+      marksLine(DEFAULTS.check_minutes, DEFAULTS.close_minutes),
+    ].join('\n');
+    assertPrints(await viaFront(w, 'called-files.mjs', payload), hookOutput('SubagentStart', text), `called-files.mjs on SubagentStart, agent_type ${agentType}`);
   }
 });
 
-test('S3 dispatch-guard.mjs: the Agent call of a trial that has no Piece line is refused through cc-hook.mjs with the words of the script\'s DSH form, for Claude Code: `Agent` for `subagent` and CC_TEMPLATE (TEMPLATE without its first line) for TEMPLATE', async () => {
+// The refusal of dispatch-guard.mjs for an Agent call with no Piece: line, as 15b2fef gives it to Claude Code: `Agent` for the tool and CC_TEMPLATE
+// (TEMPLATE without its first line) for the template (the hooks design M2).
+const PIECE_REFUSAL = 'Blocked by dispatch-guard.mjs: the Agent prompt has no "Piece:" line. Load the agent-swarm skill and write down the pieces of the work first (its section 2: one product per piece). Its section 3 says which pieces start together and which work stays with one agent. Then dispatch in its format:\n'
+  + 'Piece: <n> of <N> — <the plan\'s path, step and piece (<path>, step <s>, piece <p>); the other pieces, what this one shares with them, the pieces that wait and why> | whole — <the plan\'s path, step and piece; what ties the work together>\n'
+  + 'His request: <what the human asked for that this piece comes from, as you read it, with the seq of his messages; then what this piece gives him toward it>\n'
+  + 'Task: ...\nContext: ...\nAcceptance: ...\nReturn: ...\nDo not: ...';
+
+test('S3 dispatch-guard.mjs: the Agent call of a trial that has no Piece line is refused through cc-hook.mjs with the refusal of 15b2fef for Claude Code: `Agent` for `subagent` and CC_TEMPLATE (TEMPLATE without its first line) for TEMPLATE', async () => {
   const w = mkWork();
   const payload = { ...cc('r1-agent-pre'), cwd: w.cwd };
-  const dsh = { ...payload, session_id: sessionOf(payload), tool_name: 'subagent', tool_input: { ...payload.tool_input, provider: 'anthropic' } };
-  const routes = await bothRoutes(w, 'dispatch-guard.mjs', payload, dsh);
-  for (const [label, r] of [['through cc-hook.mjs', routes.viaFront], ['straight, DSH form', routes.direct]]) {
-    assert.equal(r.status, 0, `${label}: exit ${r.status}: ${r.stderr}`);
-    assert.equal(r.stderr, '', `${label}: stderr`);
-  }
-  const dshOut = JSON.parse(routes.direct.stdout).hookSpecificOutput;
-  assert.equal(dshOut.permissionDecision, 'deny');
-  assert.match(dshOut.permissionDecisionReason, /^Blocked by dispatch-guard\.mjs: the subagent prompt has no "Piece:" line/, 'control: DSH\'s refusal names subagent');
-  assert.match(dshOut.permissionDecisionReason, /^agent-swarm: /m, 'control: DSH\'s refusal holds TEMPLATE\'s first line, which begins agent-swarm:');
-  // the hooks design M2: «The `Piece:` text: today's (:59-62) with `Agent` in place of `${tool}` and `CC_TEMPLATE` in place of `TEMPLATE`»;
-  // CC_TEMPLATE is TEMPLATE without its first line. So the Claude Code refusal is DSH's with those two changes and no more.
-  const out = JSON.parse(routes.viaFront.stdout).hookSpecificOutput;
+  const r = await viaFront(w, 'dispatch-guard.mjs', payload);
+  assert.equal(r.status, 0, `exit ${r.status}: ${r.stderr}`);
+  assert.equal(r.stderr, '', 'stderr');
+  const out = JSON.parse(r.stdout).hookSpecificOutput;
   assert.equal(out.hookEventName, 'PreToolUse');
   assert.equal(out.permissionDecision, 'deny');
   const reason = out.permissionDecisionReason;
   assert.match(reason, /^Blocked by dispatch-guard\.mjs: the Agent prompt has no "Piece:" line/);
   assert.doesNotMatch(reason, /^agent-swarm: /m, 'no line of the refusal begins agent-swarm: (CC_TEMPLATE has no first line)');
   assert.doesNotMatch(reason, /subagent/i, 'no subagent in the Claude Code refusal');
-  const expected = dshOut.permissionDecisionReason.replace('the subagent prompt has no', 'the Agent prompt has no').split('\n').filter((line) => !/^agent-swarm: /.test(line)).join('\n');
-  assert.equal(reason, expected, 'DSH\'s refusal with Agent for subagent and TEMPLATE\'s first line left out');
+  assert.equal(reason, PIECE_REFUSAL, 'the refusal of 15b2fef');
+  assertPrints(r, denyOf(PIECE_REFUSAL), 'dispatch-guard.mjs');
 });
 
-test('S4 plan-dispatch.mjs: the Agent call of a trial, in a folder whose plan has no filled Steps row, is refused through cc-hook.mjs as the script refuses its DSH form', async () => {
+test('S4 plan-dispatch.mjs: the Agent call of a trial, in a folder whose plan has no filled Steps row, is refused through cc-hook.mjs with the refusal of 15b2fef', async () => {
   const w = mkWork();
   const payload = { ...cc('r1-agent-pre'), cwd: w.cwd };
   const id8 = payload.session_id.slice(0, 8);
@@ -289,15 +280,11 @@ test('S4 plan-dispatch.mjs: the Agent call of a trial, in a folder whose plan ha
     mkdirSync(join(work.cwd, 'plan', id8), { recursive: true });
     writeFileSync(join(work.cwd, 'plan', id8, 'PLAN.md'), '# A plan with no steps\n');
   };
-  const dsh = { ...payload, session_id: sessionOf(payload), tool_name: 'subagent', tool_input: { ...payload.tool_input, provider: 'anthropic' } };
-  const routes = await bothRoutes(w, 'plan-dispatch.mjs', payload, dsh, { setup });
-  assertSame(routes, 'plan-dispatch.mjs');
-  const out = JSON.parse(routes.direct.stdout).hookSpecificOutput;
-  assert.equal(out.permissionDecision, 'deny');
-  assert.match(out.permissionDecisionReason, /^Blocked by plan-dispatch\.mjs: .*PLAN\.md: the Steps table has no filled row\./);
+  const reason = `Blocked by plan-dispatch.mjs: ${join(w.cwd, 'plan', id8, 'PLAN.md')}: the Steps table has no filled row. Write the steps, then send this call again.`;
+  assertPrints(await viaFront(w, 'plan-dispatch.mjs', payload, { setup }), denyOf(reason), 'plan-dispatch.mjs');
 });
 
-/** The PostToolUse payload of a write or an edit of a plan file, from the trial line t1-write-post-in-agent without its agent_id and agent_type, and the DSH form of it. */
+/** The PostToolUse payload of a write and of an edit of a plan file, from the trial line t1-write-post-in-agent without its agent_id and agent_type. */
 function planFileCalls(w, text) {
   const base = omit(cc('t1-write-post-in-agent'), ['agent_id', 'agent_type']);
   const id8 = base.session_id.slice(0, 8);
@@ -313,31 +300,23 @@ function planFileCalls(w, text) {
     ...base, cwd: w.cwd, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'x', new_string: 'y', replace_all: false },
     tool_response: { filePath: file, oldString: 'x', newString: 'y', structuredPatch: [], userModified: false, replaceAll: false },
   };
-  return { setup, calls: [[write, 'write'], [edit, 'edit']] };
+  return { setup, calls: [write, edit] };
 }
 
-test('S5 plan-write.mjs: a Write and an Edit of a plan file, through cc-hook.mjs, give the stdout, stderr and exit code of the script run on DSH\'s form', async () => {
+test('S5 plan-write.mjs: a Write and an Edit of a plan file, through cc-hook.mjs, give the stdout of 15b2fef', async () => {
   const w = mkWork();
   // No trial line writes a plan file (the trial's Write is a child.txt): the file_path and the content of the trial's Write line are replaced.
   const { setup, calls } = planFileCalls(w, '# Work\n\nA line that holds a time: 12:30.\n');
-  for (const [payload, dshTool] of calls) {
-    const dsh = { ...payload, session_id: sessionOf(payload), tool_name: dshTool };
-    const routes = await bothRoutes(w, 'plan-write.mjs', payload, dsh, { setup });
-    assertSame(routes, `plan-write.mjs, ${payload.tool_name}`);
-    assert.match(contextOf(routes.direct.stdout), /^plan-write\.mjs \(the write went as written\):/);
-  }
+  const text = 'plan-write.mjs (the write went as written):\nPLAN.md: a date or a time in 1 line(s): 3. A line says what holds now, not when it was said or done.';
+  for (const payload of calls) assertPrints(await viaFront(w, 'plan-write.mjs', payload, { setup }), hookOutput('PostToolUse', text), `plan-write.mjs, ${payload.tool_name}`);
 });
 
-test('S6 scope-words-guard.mjs: a Write and an Edit of a plan file with scope words, through cc-hook.mjs, give the stdout, stderr and exit code of the script run on DSH\'s form', async () => {
+test('S6 scope-words-guard.mjs: a Write and an Edit of a plan file with scope words, through cc-hook.mjs, give the stdout of 15b2fef', async () => {
   const w = mkWork();
   // The same replaced fields as in S5, with a text that holds the words `only` and `all`.
   const { setup, calls } = planFileCalls(w, '# Work\n\nOnly root can do it, and all of the files were read.\n');
-  for (const [payload, dshTool] of calls) {
-    const dsh = { ...payload, session_id: sessionOf(payload), tool_name: dshTool };
-    const routes = await bothRoutes(w, 'scope-words-guard.mjs', payload, dsh, { setup });
-    assertSame(routes, `scope-words-guard.mjs, ${payload.tool_name}`);
-    assert.match(contextOf(routes.direct.stdout), /^scope words: PLAN\.md has 1 line\(s\)/);
-  }
+  const text = 'scope words: PLAN.md has 1 line(s) with a word that claims a check you did not make: line 3 (only, all). Write those lines again as what holds and where it was seen: "root can do it", not "only root can do it"; the count or the named items in place of "every" and "each"; what was tried in place of "never" and "cannot".';
+  for (const payload of calls) assertPrints(await viaFront(w, 'scope-words-guard.mjs', payload, { setup }), hookOutput('PostToolUse', text), `scope-words-guard.mjs, ${payload.tool_name}`);
 });
 
 // ============================== C1-C10: each change of the payload ==============================================================
@@ -348,14 +327,15 @@ test('C1 tool_name Agent becomes subagent, for each of the six hook scripts', as
   (await throughAll(payload)).forEach((got, i) => assert.equal(got.tool_name, 'subagent', HOOKS[i]));
 });
 
-test('C2 the alias Task becomes subagent too, and its tool_input gets the changes of an Agent call', async () => {
+test('C2 the alias Task becomes subagent too, and its tool_input stays as it came: no reasoning_effort and no provider is added', async () => {
   const payload = { ...cc('t1-agent-pre'), tool_name: 'Task' };
   payload.tool_input = { ...payload.tool_input, effort: 'xhigh' };
   for (const name of ['dispatch-guard.mjs', 'plan-dispatch.mjs']) {
     const got = await through(name, payload);
     assert.equal(got.tool_name, 'subagent', name);
-    assert.equal(got.tool_input.reasoning_effort, 'xhigh', `${name}: reasoning_effort of a Task call`);
-    assert.equal(got.tool_input.provider, 'anthropic', `${name}: provider of a Task call`);
+    assert.deepEqual(got.tool_input, payload.tool_input, `${name}: tool_input of a Task call`);
+    assert.equal('reasoning_effort' in got.tool_input, false, `${name}: reasoning_effort of a Task call`);
+    assert.equal('provider' in got.tool_input, false, `${name}: provider of a Task call`);
   }
 });
 
@@ -392,27 +372,28 @@ test('C5 with an agent_id, session_id becomes that agent_id, also when the paylo
   ]);
 });
 
-test('C6 in an Agent call, reasoning_effort is the value of tool_input.effort, which stays; with no effort there is no reasoning_effort', async () => {
+test('C6 in an Agent call, tool_input.effort stays as it came and no reasoning_effort is written beside it, with an effort and with none', async () => {
   // The trial's top-level effort object says `low`; the tool_input's effort is another value, so a reading from the object fails here.
   const withEffort = cc('t1-agent-pre');
   assert.equal(withEffort.effort.level, 'low');
   withEffort.tool_input.effort = 'xhigh';
   const got = (await through('dispatch-guard.mjs', withEffort)).tool_input;
-  assert.equal(got.reasoning_effort, 'xhigh');
-  assert.equal(got.effort, 'xhigh', 'effort stays beside reasoning_effort');
+  assert.equal('reasoning_effort' in got, false, 'no reasoning_effort beside the effort');
+  assert.equal(got.effort, 'xhigh', 'effort stays as it came');
   const without = cc('r1-agent-pre');
   assert.equal(without.effort.level, 'medium');
   assert.equal(without.tool_input.effort, undefined);
+  assert.equal('effort' in (await through('dispatch-guard.mjs', without)).tool_input, false, 'no effort in tool_input, none appears');
   assert.equal('reasoning_effort' in (await through('dispatch-guard.mjs', without)).tool_input, false, 'no effort in tool_input, no reasoning_effort');
 });
 
-test('C7 in an Agent call, provider is anthropic when the key is absent and stays when it is there', async () => {
+test('C7 in an Agent call, no provider is written when the key is absent, and a provider the call holds stays as it is', async () => {
   const absent = cc('t1-agent-pre');
   assert.equal('provider' in absent.tool_input, false);
-  assert.equal((await through('dispatch-guard.mjs', absent)).tool_input.provider, 'anthropic');
+  assert.equal('provider' in (await through('dispatch-guard.mjs', absent)).tool_input, false);
   const present = cc('t1-agent-pre');
-  present.tool_input.provider = 'deepseek';
-  assert.equal((await through('dispatch-guard.mjs', present)).tool_input.provider, 'deepseek');
+  present.tool_input.provider = 'a-provider';
+  assert.equal((await through('dispatch-guard.mjs', present)).tool_input.provider, 'a-provider');
 });
 
 test('C8 in an Agent call, model and prompt stay as they are, and a missing model stays missing', async () => {
@@ -425,23 +406,23 @@ test('C8 in an Agent call, model and prompt stay as they are, and a missing mode
   assert.equal('model' in (await through('dispatch-guard.mjs', cc('r1-agent-pre'))).tool_input, false, 'no model in, no model out');
 });
 
-test('C9 a field the interface does not name stays as it is: top-level fields, tool_input fields of an Agent call, the whole tool_input of another call; `translate` adds the top-level field harness claude-code', async () => {
-  // the hooks design «Shared part 4»: `translate` adds `out.harness = 'claude-code'`; the payloads of the trials carry no `harness` of their own.
+test('C9 a field the interface does not name stays as it is: top-level fields, the whole tool_input of an Agent call and of another call; `translate` adds no top-level field, no harness among them', async () => {
+  // the payloads of the trials carry no `harness` of their own, and `translate` writes none.
   const named = ['session_id', 'tool_name', 'tool_input', 'agent_id'];
   await Promise.all(['t3-agent-pre', 't2-agent-pre-in-agent', 'r1-agent-post'].map(async (name) => {
     const payload = cc(name);
     assert.equal('harness' in payload, false, `${name}: the trial payload has no harness`);
     const got = await through('plan-dispatch.mjs', payload);
-    assert.equal(got.harness, 'claude-code', `${name}: harness`);
-    assert.deepEqual(omit(got, [...named, 'harness']), omit(payload, named), `${name}: top-level fields`);
-    assert.deepEqual(omit(got.tool_input, ['effort', 'reasoning_effort', 'provider']), omit(payload.tool_input, ['effort', 'reasoning_effort', 'provider']), `${name}: tool_input fields`);
+    assert.equal('harness' in got, false, `${name}: harness`);
+    assert.deepEqual(omit(got, named), omit(payload, named), `${name}: top-level fields`);
+    assert.deepEqual(got.tool_input, payload.tool_input, `${name}: tool_input is the call's own`);
   }));
   await Promise.all(['t1-write-post-in-agent', 't3-sendmessage-pre', 't3-bash-pre-in-agent'].map(async (name) => {
     const payload = cc(name);
     assert.equal('harness' in payload, false, `${name}: the trial payload has no harness`);
     const got = await through('plan-write.mjs', payload);
-    assert.equal(got.harness, 'claude-code', `${name}: harness`);
-    assert.deepEqual(omit(got, [...named, 'harness']), omit(payload, named), `${name}: top-level fields`);
+    assert.equal('harness' in got, false, `${name}: harness`);
+    assert.deepEqual(omit(got, named), omit(payload, named), `${name}: top-level fields`);
     assert.deepEqual(got.tool_input, payload.tool_input, `${name}: tool_input is the call's own`);
   }));
 });
@@ -727,14 +708,14 @@ test('M2 map prints no line for an event other than SessionStart, with exit code
 // <<<HD-TESTS-BEGIN (rebuilt by the test writer's script: do not edit by hand between the markers; rows HG and TI changed N1, N2, M3, M4 and D1 here by hand and added N4-N6, by a test writer: a rebuild by that script would take them out; ruling D1 of the fix round added D2-D6 and their helpers here by hand, by a test writer)
 // ============================== HD: the new arguments, the settings of a type, the rows of hooks.json =============================
 // Row HD of the hooks design ("Cut into pieces") and of the settings design ("The cut"): `cc-hook.mjs` routes the five new arguments
-// (timer, timer-start, timer-stop, moments, reload), `translate` adds `harness`, the timer's arguments pass the reader's marks,
+// (timer, timer-start, timer-stop, moments, reload), `translate` adds no `harness`, the timer's arguments pass the reader's marks,
 // `agent-type` puts the user's model and effort into the call, `map` shows the settings problems, and hooks.json holds the rows of
 // shared part 3.
-//   W1-W3    harness in `translate`, the error line, the rows of hooks.json
+//   W1-W3    no harness in `translate`, the error line, the rows of hooks.json
 //   T1-T7    the timer's three arguments against a stand-in of cc-timer.mjs that records its calls (a plugin-shaped copy of the scripts folder)
 //   B1-B16   `agent-type`: the model and the effort of a type, the lines of additionalContext, the deny, the caller's line
 //   N1-N3    `moments`;  R1-R4  `reload` (the stand-in's readParent);  RE1  `reload` with cc-timer.mjs's own readParent;  M3-M8  `map`
-//   D1       the DSH names in the texts the arguments print (`dshHits`), `map`'s text left out
+//   D1       the foreign names in the texts the arguments print (`foreignHits`), `map`'s text left out
 //   D2-D6    ruling D1 of the fix round: two problems in one deny, the join of reload's two texts, an effort equal to the set one, the prints of timer and timer-stop, exit 0 of moments and reload on an error
 // The texts are the words of the hooks design and the settings design, copied into SPEC by a script, not typed. A case of this block runs in an
 // environment of its own (`ccEnv`): no CLAUDE_PLUGIN_OPTION_*, CLAUDE_CONFIG_DIR, CLAUDECODE, CLAUDE_PLUGIN_DATA or CLAUDE_PLUGIN_ROOT of the
@@ -874,7 +855,7 @@ const timerRunShared = once(timerRunNow);
 const timerRun = (arg, payload, opts = {}) => timerRunShared(arg, payload, opts);
 
 // ---- payloads ---------------------------------------------------------------------------------------------------------------
-/** A PostToolUse payload of an agent's Agent call: tool_name Agent, a session_id that is not the agent_id, no harness: `translate` would change each of the three. */
+/** A PostToolUse payload of an agent's Agent call: tool_name Agent, a session_id that is not the agent_id: `translate` would change both. */
 const postPayload = () => ({ ...cc('r1-agent-post'), agent_id: AGENT, agent_type: 'agent-swarm:agent-swarm-reviewer' });
 const startPayload = () => ({ ...cc('r1-subagent-start'), agent_id: AGENT });
 const stopPayload = (extra = {}) => ({
@@ -914,13 +895,13 @@ function assertAllow(r, payload, changes, context, label) {
 }
 const denyOf = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 
-// ============================== W1-W3: harness, the error line, the rows of hooks.json ===========================================
+// ============================== W1-W3: no harness, the error line, the rows of hooks.json =========================================
 
-test('W1 translate: the payload each of the six hook scripts gets has harness claude-code, for a main payload and an agent\'s, and agent_id stays as it came', async () => {
+test('W1 translate: the payload each of the six hook scripts gets has no harness field, for a main payload and an agent\'s, and agent_id stays as it came', async () => {
   await Promise.all(['r1-user-prompt', 't1-write-post-in-agent'].map(async (name) => {
     const payload = cc(name);
     (await throughAll(payload)).forEach((got, i) => {
-      assert.equal(got.harness, 'claude-code', `${name} to ${HOOKS[i]}`);
+      assert.equal('harness' in got, false, `${name} to ${HOOKS[i]}`);
       assert.equal(got.agent_id, payload.agent_id, `${name} to ${HOOKS[i]}: agent_id`);
     });
   }));
@@ -1101,7 +1082,7 @@ test('B3 agent-type: a set model goes over the model the call names, and the mod
   const line = modelLine('lead', 'sonnet', 'lead_model', 'opus');
   assert.equal(line, SPEC.MODEL_LINE_EXAMPLE, 'control: the filled form is the example of the settings design');
   assertAllow(await run('agent-type', payload, { options: { lead_model: 'sonnet' } }), payload, { model: 'sonnet' }, line, 'opus named, sonnet set');
-  assert.deepEqual(dshHits(line), [], 'DSH names in the line');
+  assert.deepEqual(foreignHits(line), [], 'foreign names in the line');
 });
 
 test('B4 agent-type: a call that names the set model gets no byte, also when the option is written Sonnet or with blanks; a call that names another model gets the answer', async () => {
@@ -1130,7 +1111,7 @@ test('B6 agent-type: with the 14 model and effort options set apart, a call of e
     const key = KEY_OF(type);
     const context = `${modelLine(type, SET_MODEL[type], `${key}_model`, NAMED_MODEL[type])}\n${effortLine(type, SET_EFFORT[type], `${key}_effort`, 'max')}`;
     assertAllow(await run('agent-type', payload, { options: allOptions() }), payload, { model: SET_MODEL[type], effort: SET_EFFORT[type] }, context, type);
-    assert.deepEqual(dshHits(context), [], `${type}: DSH names in the lines`);
+    assert.deepEqual(foreignHits(context), [], `${type}: foreign names in the lines`);
   }
 });
 
@@ -1162,7 +1143,7 @@ test('B9 agent-type: a call that names opus and high, under the options sonnet a
   const r = await run('agent-type', payload, { options: { lead_model: 'sonnet', lead_effort: 'medium' } });
   assertAllow(r, payload, { model: 'sonnet', effort: 'medium' }, `${SPEC.MODEL_LINE_EXAMPLE}\n${SPEC.EFFORT_LINE_EXAMPLE}`, 'both lines');
   assert.equal(effortLine('lead', 'medium', 'lead_effort', 'high'), SPEC.EFFORT_LINE_EXAMPLE, 'control: the filled effort line is the example of the hooks design');
-  assert.deepEqual(dshHits(`${SPEC.MODEL_LINE_EXAMPLE}\n${SPEC.EFFORT_LINE_EXAMPLE}`), []);
+  assert.deepEqual(foreignHits(`${SPEC.MODEL_LINE_EXAMPLE}\n${SPEC.EFFORT_LINE_EXAMPLE}`), []);
 });
 
 test('B10 agent-type: a model in the type\'s key that is not opus, sonnet, haiku or fable is denied with the line of (3) as permissionDecisionReason; the plugin id is the one settings.json enables, and with none the fix names /plugin configure', async () => {
@@ -1172,7 +1153,7 @@ test('B10 agent-type: a model in the type\'s key that is not opus, sonnet, haiku
     const r = await run('agent-type', payload, { options: { lead_model: value }, config });
     const reason = problemLine(modelWhat('lead_model', value), id);
     assert.deepEqual(jsonOut(r, `${value}, id ${id}`), denyOf(reason), `${value}, id ${id}`);
-    assert.deepEqual(dshHits(reason), [], `${value}: DSH names in the reason`);
+    assert.deepEqual(foreignHits(reason), [], `${value}: foreign names in the reason`);
   }
 });
 
@@ -1210,7 +1191,7 @@ test('B14 agent-type: a call made by a called agent gets its prompt, a blank lin
   assertAllow(await run('agent-type', agent, { options: { implementer_model: 'haiku' } }), agent, { model: 'haiku', prompt: `${PROMPT}\n\n${callerLine(AGENT)}` }, undefined, 'agent call, a model set');
   const main = typed('implementer');
   assertAllow(await run('agent-type', main, { options: { implementer_model: 'haiku' } }), main, { model: 'haiku' }, undefined, 'main call');
-  assert.deepEqual(dshHits(callerLine(AGENT)), [], 'DSH names in the caller line');
+  assert.deepEqual(foreignHits(callerLine(AGENT)), [], 'foreign names in the caller line');
 });
 
 test('B15 agent-type: a call whose subagent_type is not one of the seven agent-swarm:agent-swarm-<type>, or has none, gets no byte; the same call with the type of one of the seven gets the answer', async () => {
@@ -1238,8 +1219,8 @@ test('N1 moments: a SessionStart payload with no agent_id prints CC_MOMENTS, a b
   for (const source of ['startup', 'resume', 'clear', 'compact', 'fork']) {
     assert.deepEqual(jsonOut(await run('moments', { ...cc('t1-session-start'), source }), source), startOut(DEFAULT_MOMENTS), source);
   }
-  assert.deepEqual(dshHits(SPEC.CC_MOMENTS), [], 'DSH names in CC_MOMENTS');
-  assert.deepEqual(dshHits(DEFAULT_MOMENTS), [], 'DSH names in the text with the filled line');
+  assert.deepEqual(foreignHits(SPEC.CC_MOMENTS), [], 'foreign names in CC_MOMENTS');
+  assert.deepEqual(foreignHits(DEFAULT_MOMENTS), [], 'foreign names in the text with the filled line');
   assert.ok(DEFAULT_MOMENTS.endsWith(`\n\n${marksLine(DEFAULTS.check_minutes, DEFAULTS.close_minutes)}`), 'the fixture: the filled line is the last, after a blank line');
 });
 
@@ -1261,13 +1242,13 @@ test('N3 moments: an event other than SessionStart gets no byte, with or without
 });
 
 // The marks of the filled line come from the options (`CLAUDE_PLUGIN_OPTION_CHECK_MINUTES`, `..._CLOSE_MINUTES`) through the reader, which
-// `moments` calls as `readSettings({ harness: 'cc' })` (the hooks design): the text names the minutes the user set, not the defaults.
+// `moments` calls as `readSettings()` (the hooks design): the text names the minutes the user set, not the defaults.
 test('N4 moments: the marks of the options are the minutes in the filled line: check_minutes 10 and close_minutes 20 give "10" and "20"; one option alone gives its minutes and the other\'s default', async () => {
   assert.deepEqual(jsonOut(await run('moments', sessionStart(), { options: { check_minutes: '10', close_minutes: '20' } }), '10 and 20'), startOut(momentsText(10, 20)));
   assert.deepEqual(jsonOut(await run('moments', sessionStart(), { options: { check_minutes: '10' } }), 'check_minutes 10 alone'), startOut(momentsText(10, DEFAULTS.close_minutes)));
   assert.deepEqual(jsonOut(await run('moments', sessionStart(), { options: { close_minutes: '45' } }), 'close_minutes 45 alone'), startOut(momentsText(DEFAULTS.check_minutes, 45)));
   const text = jsonOut(await run('moments', sessionStart(), { options: { check_minutes: '10', close_minutes: '20' } }), 'again').hookSpecificOutput.additionalContext;
-  assert.deepEqual(dshHits(text), [], 'DSH names in the text with the filled line');
+  assert.deepEqual(foreignHits(text), [], 'foreign names in the text with the filled line');
 });
 
 test('N5 moments: a fraction of a minute is written as it is: check_minutes 0.5 gives "0.5"; check_minutes 0.5 with close_minutes 1.5 gives "0.5" and "1.5"', async () => {
@@ -1298,8 +1279,8 @@ const otherFive = TYPES.filter((type) => !leadLike.includes(type));
 test('R1 reload: a SessionStart payload with no agent_id, whose session has a plan with two spec files beside it, prints CC_RELOAD with the plan\'s path and the two names alone, also when readParent has an agent id to give', async () => {
   const { payload, planFile } = mainWithPlan(['SPEC-4.md', 'SPEC-5.md']);
   assert.deepEqual(jsonOut(await reloadRun(payload, PARENT), 'main'), startOut(reloadText(planFile, ['SPEC-4.md', 'SPEC-5.md'])));
-  assert.deepEqual(dshHits(SPEC.CC_RELOAD), [], 'DSH names in CC_RELOAD');
-  assert.deepEqual(dshHits(SPEC.CC_RELOAD_NO_SPEC), [], 'DSH names in CC_RELOAD_NO_SPEC');
+  assert.deepEqual(foreignHits(SPEC.CC_RELOAD), [], 'foreign names in CC_RELOAD');
+  assert.deepEqual(foreignHits(SPEC.CC_RELOAD_NO_SPEC), [], 'foreign names in CC_RELOAD_NO_SPEC');
 });
 
 test('R2 reload: a lead and a designer get CC_RELOAD_AGENT, and after it the caller line of the agent id that readParent gives; with main or null, CC_RELOAD_AGENT alone', async () => {
@@ -1318,10 +1299,10 @@ test('R2 reload: a lead and a designer get CC_RELOAD_AGENT, and after it the cal
     assert.ok(call, `${type}: readParent was not called`);
     assert.deepEqual(call.payload, payload, `${type}: readParent gets the payload as Claude Code gave it`);
     assert.equal(call.plugin_data, r.data, `${type}: readParent gets env.CLAUDE_PLUGIN_DATA`);
-    assert.deepEqual(dshHits(context), [], `${type}: DSH names`);
+    assert.deepEqual(foreignHits(context), [], `${type}: foreign names`);
     for (const parent of ['main', null]) assert.deepEqual(jsonOut(await reloadRun(payload, parent), `${type}, parent ${parent}`), startOut(SPEC.CC_RELOAD_AGENT), `${type}, parent ${parent}`);
   }
-  assert.deepEqual(dshHits(SPEC.CC_RELOAD_AGENT), [], 'DSH names in CC_RELOAD_AGENT');
+  assert.deepEqual(foreignHits(SPEC.CC_RELOAD_AGENT), [], 'foreign names in CC_RELOAD_AGENT');
 });
 
 test('R3 reload: each of the other five types gets the caller line of the agent id that readParent gives, alone; with main or null, no byte', async () => {
@@ -1346,7 +1327,7 @@ test('M3 map: a wrong mark in an option is the systemMessage, with the plugin id
   assert.equal(out.systemMessage, SPEC.MARK_PROBLEM);
   assert.doesNotMatch(r.stdout, /additionalContext|claude-code\.md/, 'the output names neither an additionalContext nor the map file');
   assert.deepEqual(out, { systemMessage: SPEC.MARK_PROBLEM }, 'the output holds the systemMessage and no other key (the ruling: no hookSpecificOutput)');
-  assert.deepEqual(dshHits(out.systemMessage), []);
+  assert.deepEqual(foreignHits(out.systemMessage), []);
 });
 
 test('M4 map: with no problem the output is no byte, also with good options; with one problem it prints a systemMessage', async () => {
@@ -1378,9 +1359,9 @@ test('M8 map: with no plugin id in settings.json the fix of the line is /plugin 
   assert.equal(jsonOut(r, 'no id').systemMessage, problemLine(effortWhat('lead_effort', 'huge'), undefined));
 });
 
-// ============================== D1: DSH names in what the arguments print ========================================================
+// ============================== D1: foreign names in what the arguments print ========================================================
 
-test('D1 dshHits gives [] on each print of moments (with the filled line, marks set or not), reload and agent-type for a Claude Code payload, and on the systemMessage of map (map has no other text)', async () => {
+test('D1 foreignHits gives [] on each print of moments (with the filled line, marks set or not), reload and agent-type for a Claude Code payload, and on the systemMessage of map (map has no other text)', async () => {
   const options = { lead_model: 'sonnet', lead_effort: 'medium' };
   const prints = await Promise.all([
     ['moments, main', now.run('moments', sessionStart())],
@@ -1394,26 +1375,26 @@ test('D1 dshHits gives [] on each print of moments (with the filled line, marks 
   ].map(async ([label, pending]) => [label, await pending]));
   for (const [label, r] of prints) {
     jsonOut(r, label); // exit 0 and one line of JSON: the print exists
-    assert.deepEqual(dshHits(r.stdout), [], label);
+    assert.deepEqual(foreignHits(r.stdout), [], label);
   }
   const map = jsonOut(await run('map', sessionStart({ source: 'startup' }), { options: { lead_model: 'gpt-4', close_minutes: 'ten' }, config: ENABLED_X }), 'map');
   assert.equal(typeof map.systemMessage, 'string', 'map: the systemMessage');
-  assert.deepEqual(dshHits(map.systemMessage), [], 'map, systemMessage');
+  assert.deepEqual(foreignHits(map.systemMessage), [], 'map, systemMessage');
 });
 
 // ============================== D2-D6: the five tests of ruling D1 (the fix round section D) =========================
 // What the 42 tests above leave unheld (the marks notes, "Row HD: clause -> test"): D2 the join of two problems in one deny (HD implementer's
 // choice C2, open spec point OS4); D3 the join of CC_RELOAD_AGENT and the caller line in `reload` (choice C4, OS3: ruled `\n`); D4 an effort
-// equal to the set one beside a set model or the caller line (clause 16); D5 the prints of `timer` and `timer-stop` for the DSH names
+// equal to the set one beside a set model or the caller line (clause 16); D5 the prints of `timer` and `timer-stop` for the foreign names
 // (clause 27); D6 exit 0 of `moments` and `reload` on an error (the hooks design). Not tested: choice C3, an effort word outside the five
 // (it waits for spec O15). A run of D2-D6 goes through `sealedEnv`, the rule of section R: HOME, USERPROFILE, PLAN_FILE_STATE_DIR,
-// CLAUDE_CONFIG_DIR and CLAUDE_PLUGIN_DATA are temp folders, and no DSH_*, CLAUDE*, AGENT_SWARM* or PLAN_FILE* variable of this PC reaches it.
+// CLAUDE_CONFIG_DIR and CLAUDE_PLUGIN_DATA are temp folders, and no CLAUDE*, AGENT_SWARM* or PLAN_FILE* variable of this PC reaches it.
 
 const SEALED_HOME = tempRoot('cc-hook-home-');
 function sealedEnv({ options = {}, config, data, root } = {}) {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (!/^(DSH_|CLAUDE|AGENT_SWARM|PLAN_FILE)/i.test(name)) env[name] = value;
+    if (!/^(CLAUDE|AGENT_SWARM|PLAN_FILE)/i.test(name)) env[name] = value;
   }
   env.HOME = SEALED_HOME;
   env.USERPROFILE = SEALED_HOME;
@@ -1453,7 +1434,7 @@ test('D2 agent-type: a type whose model and effort are both wrong is denied once
   const options = { lead_model: 'gpt-4', lead_effort: 'huge' };
   const payload = typed('lead', { model: 'opus', effort: 'high' });
   assert.deepEqual(jsonOut(await sealedRun('agent-type', payload, { options, config: ENABLED_X }), 'two problems'), denyOf(reason), 'one deny, the two lines joined by a newline');
-  assert.deepEqual(dshHits(reason), [], 'DSH names in the reason');
+  assert.deepEqual(foreignHits(reason), [], 'foreign names in the reason');
   const more = { ...options, helper_model: 'gpt-4', close_minutes: 'ten' };
   assert.deepEqual(jsonOut(await sealedRun('agent-type', payload, { options: more, config: ENABLED_X }), 'two problems and two of other keys'), denyOf(reason), 'the problems of helper_model and close_minutes are not in the reason');
   assert.deepEqual(jsonOut(await sealedRun('map', sessionStart({ source: 'startup' }), { options, config: ENABLED_X }), 'map'), { systemMessage: reason }, 'map: the same two lines');
@@ -1484,7 +1465,7 @@ test('D4 agent-type: a call whose effort equals the option\'s adds no effort lin
   assertAllow(await sealedRun('agent-type', above, { options: { lead_model: 'sonnet', lead_effort: 'medium' } }), above, { model: 'sonnet', effort: 'medium' }, effortLine('lead', 'medium', 'lead_effort', 'high'), 'control: high under medium');
 });
 
-test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the front, five prints (the check, the close of an agent of an agent and of an agent of main, the stopped text, the stop block), holds no DSH name', async () => {
+test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the front, five prints (the check, the close of an agent of an agent and of an agent of main, the stopped text, the stop block), holds no foreign name', async () => {
   const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
   const session = 'c0c0c011-0000-4000-8000-000000000011';
   const toolPost = (caller, extra = {}) => ({
@@ -1507,8 +1488,8 @@ test('D5 timer and timer-stop: what the real cc-timer.mjs prints through the fro
     const text = out.hookSpecificOutput?.additionalContext ?? out.reason;
     assert.equal(typeof text, 'string', `${label}: a text is printed (${r.stdout.slice(0, 80)})`);
     assert.ok(text.startsWith('Agent timer:'), `${label}: the timer's text, got ${JSON.stringify(text.slice(0, 60))}`);
-    assert.deepEqual(dshHits(text), [], `${label}: DSH names in the text`);
-    assert.deepEqual(dshHits(r.stdout), [], `${label}: DSH names in the line printed`);
+    assert.deepEqual(foreignHits(text), [], `${label}: foreign names in the text`);
+    assert.deepEqual(foreignHits(r.stdout), [], `${label}: foreign names in the line printed`);
   }));
 });
 
@@ -1544,7 +1525,7 @@ test('D6 moments and reload end with exit code 0 and no stdout on an error: a st
 //   FG2  the types the scripts act on start the script, with the spellings of the three names and of the plugin's, and a type that is not text
 //   FG3  the real scripts: other types get no byte and make no plan; the types of FG2 get the refusals of before
 //   FG4  the alias Task is read like Agent
-//   FG5  keeps: another event, another tool, DSH's form and the other four hook scripts get what they got before
+//   FG5  keeps: another event, another tool and the other four hook scripts get what they got before
 //   FG6  keeps, the timer: the PostToolUse and PostToolUseFailure payload of an Agent call of another type reaches the timer, and its async_launched call writes the .parent file
 
 const OTHER_TYPES = ['pr-review-toolkit:code-reviewer', 'Explore', 'Plan', 'web-fetch', 'my-reviewer', 'claude-code-guide', 'Claude Code Guide',
@@ -1633,7 +1614,7 @@ test('FG4 the alias Task is read like Agent: another type ends the two hook scri
   }
 });
 
-test('FG5 keeps: a payload of another event, of the tool subagent or of another tool, with another type, still starts the two hook scripts; the other four hook scripts still get an Agent call of another type; DSH\'s form still gets its refusal', async () => {
+test('FG5 keeps: a payload of another event, of the tool subagent or of another tool, with another type, still starts the two hook scripts; the other four hook scripts still get an Agent call of another type', async () => {
   await Promise.all([
     ...GUARDS.map(async (script) => {
       await assertReaches(script, typedCall('Explore', { hook_event_name: 'PostToolUse' }), 'PostToolUse, Explore');
@@ -1642,15 +1623,6 @@ test('FG5 keeps: a payload of another event, of the tool subagent or of another 
     }),
     ...HOOKS.filter((name) => !GUARDS.includes(name)).map((script) => assertReaches(script, typedCall('Explore'), 'Explore')),
   ]);
-  const w = mkWork();
-  w.reset();
-  const dsh = {
-    session_id: `session-${cc('r1-agent-pre').session_id}`, hook_event_name: 'PreToolUse', tool_name: 'subagent', cwd: w.cwd,
-    tool_input: { description: 'x', prompt: 'Find the hooks.', provider: 'anthropic', model: 'sonnet', reasoning_effort: 'high', subagent_type: 'Explore' },
-  };
-  const r = await node(join(SCRIPTS, 'dispatch-guard.mjs'), [], JSON.stringify(dsh), envFor(w), w.cwd);
-  assert.equal(r.status, 0, `exit ${r.status}: ${r.stderr}`);
-  assert.match(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason, /^Blocked by dispatch-guard\.mjs: the subagent prompt has no "Piece:" line/);
 });
 
 test('FG6 keeps, the timer: the PostToolUse and PostToolUseFailure payload of an Agent call of another type reaches the timer as Claude Code gave it, and its async_launched call writes the launched agent\'s .parent file as the call of a type of the plugin does', async () => {

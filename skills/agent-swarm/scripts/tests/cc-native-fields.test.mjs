@@ -120,7 +120,7 @@ test('B1 make-agents.mjs, run on a copy of the plugin with no agents/ folder, wr
     filter: (src) => !['.git', 'node_modules', 'agents'].includes(relative(ROOT, src).split(sep)[0]),
   });
   const skill = join(repo, 'skills', 'agent-swarm');
-  const env = { ...process.env, DSH_HOME: home, HOME: home, USERPROFILE: home };
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
   for (const name of Object.keys(env)) if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|AGENT_SWARM_SETTINGS$)/i.test(name)) delete env[name];
   const build = async (label) => {
     const r = await runNode([join(skill, 'scripts', 'make-agents.mjs')], { cwd: skill, env, timeout: 120000 });
@@ -202,8 +202,8 @@ async function runGuard(toolInput, top = {}) {
     mkdirSync(join(tmp, 'home'));
     guardWork = { tmp, cwd: join(tmp, 'work'), home: join(tmp, 'home'), state: join(tmp, 'state') };
   }
-  const env = { ...process.env, DSH_HOME: ROOT, PLAN_FILE_STATE_DIR: guardWork.state, HOME: guardWork.home, USERPROFILE: guardWork.home };
-  for (const name of ['DSH_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_DATA']) delete env[name];
+  const env = { ...process.env, PLAN_FILE_STATE_DIR: guardWork.state, HOME: guardWork.home, USERPROFILE: guardWork.home };
+  for (const name of ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_DATA']) delete env[name];
   for (const name of Object.keys(env)) if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|AGENT_SWARM_SETTINGS$)/i.test(name)) delete env[name];
   const payload = {
     session_id: FAKE_SESSION, cwd: guardWork.cwd, permission_mode: 'default', hook_event_name: 'PreToolUse',

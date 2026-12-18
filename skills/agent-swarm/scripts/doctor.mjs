@@ -232,7 +232,7 @@ async function checkSettings() {
     return [fault(`${fromRoot(script)} cannot be loaded (${e.code || e.name}), so the settings are not checked`, INSTALL_FIX)];
   }
   const file = reader.ccFilePath(process.env); // the file the reader reads, so the doctor holds no second rule for its place
-  const { types, problems, pluginId } = reader.readSettings({ harness: 'cc', env: process.env, settingsFile: file });
+  const { types, problems, pluginId } = reader.readSettings({ env: process.env, settingsFile: file });
   const faults = problems.map((p) => faultLine(p.line));
   // Two or more installs enabled: the reader's problem on enabledPlugins with no pluginId (an unknown key of that name in one
   // install's options comes with a pluginId). No value of any install was read, so no availableModels line is made.

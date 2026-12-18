@@ -3,7 +3,7 @@
 // the install spec of the plan hooks and ported from the tests of the install before it. The
 // cases read the library in this process (the dispatch decisions with planDispatchAnswer, the writes with writeItems, the hook runs
 // with planFileAnswer, planDispatchAnswer and planWriteAnswer, the functions the three scripts run, through runEntry); the cases of the
-// last suite spawn the entry files and the command as processes, as the bridge does, for what only a process shows. A run that makes a
+// last suite spawn the entry files and the command as processes, as a hook run does, for what only a process shows. A run that makes a
 // plan takes the local time of its made record from node (PLAN_FILE_CLOCK=node, no powershell.exe start); the one case that checks
 // Windows's time (hook A makes the plan, in the last suite) runs with no such setting.
 // The catch tests are named `R1 catch`, `R2 catch`, `R2 catch (count)`, `K1 catch` to `K10 catch`, `P4 catch`,
@@ -60,11 +60,11 @@ const NOW = '2026-12-03T16:53:00.000Z';
 const R1_WHY = 'the Steps table has no filled row';
 // T1 to T4, the texts of the hooks, word for word; `${...}` of a text is the argument given here.
 /** T1: the reviewer line of R2; `reads` is the sentence the code has at `${reads}`. */
-const R2_T1 = (reads) => `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its prompt's first line is "agent-swarm: reviewer", and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). ${reads} Its task:`;
+const R2_T1 = (reads) => `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its \`subagent_type\` is \`agent-swarm:agent-swarm-reviewer\`, and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). ${reads} Its task:`;
 /** T2: the new last line of R2. */
 const R2_T2 = (review) => `He asked to pass the review: write his words and their seq into ${review}, then send this call again.`;
 /** T3: hook A's line for a held step. */
-const HOLD_T3 = (n, k, review) => `Step ${n} has ${k} pieces for other sessions and no review: a subagent call is refused until ${review} has text. Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first; after his OK, send one reviewer, which writes its findings there. He asked to pass the review: write his words and their seq into ${review}.`;
+const HOLD_T3 = (n, k, review) => `Step ${n} has ${k} pieces for other sessions and no review: an \`Agent\` call is refused until ${review} has text. Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first; after his OK, send one reviewer, which writes its findings there. He asked to pass the review: write his words and their seq into ${review}.`;
 /** T4: K9 of a spec file; `len` is text.length. */
 const K9_SPEC = (len) => `${len} chars (bound 10000). ` + "A file passes the bound by three things: a line that changes no reader's act stays, work that is not for now stays, and a new line goes in after the last one. Shorter wording is no mend for them.\nAsk, per step, piece and line of the plan, and per requirement of the spec of the step the work is on, whether it is important now: whether what he asks for now, or the work in hand, needs it. What is not important now is one of two, handled in this order.\nFirst, a line that changes no reader's act, now or at a later turn. Handle it here, before a line moves: it leaves. Find these lines, in this order, and mend them:\n1. A requirement made from what he said for one act, one answer, one condition or one question: it goes, or what of it holds for the thing stays.\n2. A line that says again what the skill or a template says, other than the template's own lines: it goes.\n3. A line that is not the spec's. The spec holds what the thing is, its requirements, methods and bars. How you work with him, who does what, the order of the work, and the material you read and what it holds go to the plan. A line both files hold stays in the file it belongs to and goes from the other; a line on how you work with him belongs to the plan. The story of what was done goes.\n4. A reason in What it is or in a requirement that gives no act, such as what happened or who said it: it goes, the act stays. A reason that says what breaks without its line stays.\n5. His words copied in place of a requirement, or a line under his seq that says more than his message: after 1 to 4, what holds for the thing goes in your words: the line is yours, his seq points to his message, and what his message does not hold is marked (mine).\n6. A line that no longer holds: the methods and bars of a dropped approach, an Open line already settled, a line he said to replace. It goes, or what of it still holds stays.\nMerge requirements that say one thing into one, keeping the seqs of each. An id these mends delete stays out when the next check names it gone.\nThen, work whose turn has not come. It is written in the later plan, `PLAN-LATER.md` beside `PLAN.md`: a step's block, a piece's row or a line moves there as the mends left it, under the heading of its step, and moves back when its turn comes. The later plan takes work still to do, and no line the mends above name: that line is mended here. A line you are not sure of is checked first, at the file or the run it names, and is not moved to spare the judgment. A step that moves keeps its row in the Steps table, with the state `waits for its turn`. A requirement stays in its spec, and the pieces that serve it move.\nThen put what stays in the order the work goes, not the order its lines came in. First stands what he needs soonest and what other lines wait for; a thing that waits stands after what it waits for. This holds for the rows of the Steps table, the blocks of the steps, the rows of a pieces table and the lines of a block. A new line goes in at its place in that order, not at the end; new work that is not for now goes into the later plan.\nA line that changes a reader's act stays, also when the file is still over the bound. Then go on with the work the spec plans.";
 /** K9 of a plan file; `len` is text.length. */
@@ -215,8 +215,8 @@ function inEnv(w, fn) {
   }
 }
 /** Hook B in this process: the deny reason, or null. */
-function dispatch(w, prompt, sid = SID) {
-  const input = { session_id: sid, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt }, cwd: w.cwd };
+function dispatch(w, prompt, sid = SID, subagentType = undefined) {
+  const input = { session_id: sid, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt, ...(subagentType === undefined ? {} : { subagent_type: subagentType }) }, cwd: w.cwd };
   const out = inEnv(w, () => planDispatchAnswer(input));
   return out === null ? null : JSON.parse(out).hookSpecificOutput.permissionDecisionReason;
 }
@@ -247,7 +247,7 @@ function spawnProc(exe, args, { cwd, env, input } = {}) {
 }
 const spawnNode = (args, opts) => spawnProc(process.execPath, args, opts);
 /**
- * A hook script run as a process, as the bridge runs it (the payload on stdin): `{ status, stdout, stderr }`; asserts exit 0.
+ * A hook script run as a process (the payload on stdin): `{ status, stdout, stderr }`; asserts exit 0.
  * The run takes node's local time (PLAN_FILE_CLOCK=node), or Windows's with `windowsClock`.
  */
 async function spawnEntry(file, payload, w, { windowsClock = false } = {}) {
@@ -308,6 +308,7 @@ const pieces = (id, whos) => [
 
 const call = (piece, step, { plan = ID8, role = 'implementer', first = null } = {}) =>
   `${first === null ? `Role: ${role}` : first}\nModel: sonnet\nEffort: high\nPiece: ${piece} of step ${step}, plan\\${plan}\\PLAN.md - what it carries\nTask: x\nAcceptance: B1\nReturn: x\n`;
+const REVIEWER_TYPE = 'agent-swarm:agent-swarm-reviewer';
 const reviewerCall = (first = 'agent-swarm: reviewer') =>
   `${first}\nModel: opus\nEffort: high\nPiece: whole - reads step 8a, plan\\${ID8}\\PLAN.md\nTask: x\nReturn: x\n`;
 const PLAIN = 'agent-swarm: implementer\nModel: sonnet\nEffort: high\nTask: x\nReturn: x\n';
@@ -321,7 +322,7 @@ const decisionOf = (reason) => (reason === null ? 'pass' : (reason.includes(R1_W
 function runCase(c, sid = SID) {
   const w = mkRoot();
   put(w, c.files, sid.replace(/^session-/, '').slice(0, 8));
-  const reason = dispatch(w, c.prompt ?? PLAIN, sid);
+  const reason = dispatch(w, c.prompt ?? PLAIN, sid, c.type);
   return { w, reason, decision: decisionOf(reason) };
 }
 const caseOk = (c) => {
@@ -343,8 +344,8 @@ const CASES = [
   { n: 's0c', label: 'a Deliver section and no Steps section: R1', files: { 'PLAN.md': '# t\n\nHolder: s.\n\n## Deliver\n\n- a thing\n' }, expect: { decision: 'R1' } },
   { n: 'r2a', label: 'step 8a, 3 pieces Who designer, no review', files: base([blockOf('8a', three('designer'))]), prompt: call(1, '8a'), expect: { decision: 'R2', gap: 'review-step-8a.md' } },
   { n: 'r2b', label: 'same, review-step-8a.md with a waiver line', files: { ...base([blockOf('8a', three('designer'))]), 'review-step-8a.md': 'waived: the human read it.\n' }, prompt: call(1, '8a'), expect: { decision: 'pass' } },
-  { n: 'r2c', label: 'same, prompt first line `agent-swarm: reviewer`', files: base([blockOf('8a', three('designer'))]), prompt: reviewerCall(), expect: { decision: 'pass' } },
-  { n: 'r2d', label: 'same, prompt first line `Role: reviewer` (design 3\'s trigger is not built: it is refused)', files: base([blockOf('8a', three('designer'))]), prompt: reviewerCall('Role: reviewer'), expect: { decision: 'R2', gap: 'review-step-8a.md' } },
+  { n: 'r2c', label: 'same, subagent_type `agent-swarm:agent-swarm-reviewer`', files: base([blockOf('8a', three('designer'))]), prompt: reviewerCall(), type: REVIEWER_TYPE, expect: { decision: 'pass' } },
+  { n: 'r2d', label: 'same, no reviewer type, prompt first line `Role: reviewer` (design 3\'s trigger is not built: it is refused)', files: base([blockOf('8a', three('designer'))]), prompt: reviewerCall('Role: reviewer'), expect: { decision: 'R2', gap: 'review-step-8a.md' } },
   { n: 'r2e', label: 'two pieces Who me, one designer: one piece for another session', files: base([blockOf('8a', [pieceRow(1, 'me'), pieceRow(2, 'me'), pieceRow(3, 'designer')])]), prompt: call(3, '8a'), expect: { decision: 'pass' } },
   { n: 'r2f', label: 'row `| 4, 5, 6 | reviewer |`: one row, 3 pieces', files: base([blockOf('8a', [pieceRow('4, 5, 6', 'reviewer')])]), prompt: call(5, '8a'), expect: { decision: 'R2', gap: '3 pieces' } },
   { n: 'r2g', label: 'row `4`, Who impl: one piece', files: base([blockOf('8a', [pieceRow(4, 'impl')])]), prompt: call(4, '8a'), expect: { decision: 'pass' } },
@@ -352,7 +353,7 @@ const CASES = [
   { n: 'r2i', label: 'Who `helper × 3` and `2 x reviewer` in two rows count 3 and 2', files: base([blockOf('8a', [pieceRow(1, 'helper × 3'), pieceRow(2, '2 x reviewer')])]), expect: { decision: 'R2', gap: '5 pieces' } },
   { n: 'r2j', label: 'one row, Who `helper`, one piece', files: base([blockOf('8a', [pieceRow(1, 'helper')])]), prompt: call(1, '8a'), expect: { decision: 'pass' } },
   { n: 'r2k', label: 'three rows with an empty Who: no piece for another session', files: base([blockOf('8a', three(''))]), expect: { decision: 'pass' } },
-  { n: 'r2l', label: '`Role: reviewer` is not the first line with text: not a reviewer', files: base([blockOf('8a', three('designer'))]), prompt: call(1, '8a', { first: 'Please\nRole: reviewer' }), expect: { decision: 'R2', gap: 'review-step-8a.md' } },
+  { n: 'r2l', label: 'no reviewer type, `Role: reviewer` is not the first line with text: not a reviewer', files: base([blockOf('8a', three('designer'))]), prompt: call(1, '8a', { first: 'Please\nRole: reviewer' }), expect: { decision: 'R2', gap: 'review-step-8a.md' } },
   { n: 'r2m', label: 'the block of step 8a is in step-8a.md, not in PLAN.md', files: { ...base([]), 'step-8a.md': blockOf('8a', three('impl')) }, expect: { decision: 'R2', gap: '3 pieces' } },
   { n: 'r2n', label: 'a plan with Deliver and a step 7 in work, no spec file: R2 reads it too', files: deliverBase(three('impl')), expect: { decision: 'R2', gap: '3 pieces' } },
   { n: 'r2o', label: 'the call\'s Piece line names step 9, in work with one piece (change 3, today\'s code): the call waits for step 9 alone and passes', files: base([blockOf('8a', three('designer')), blockOf('9', [pieceRow(1, 'designer')])]), prompt: call(1, '9'), expect: { decision: 'pass' } },
@@ -436,12 +437,13 @@ test('R2 catch (count): a Piece cell `4, 5, 6` counts 3, a Who `helper x 5` coun
   assert.ok(runCase(byId('r2h')).reason.includes('has 5 pieces for other sessions'));
 });
 
-test('R2 catch: the reviewer exemption is the first line `agent-swarm: reviewer` only; `Role: reviewer` and a later line do not lift it', () => {
+test('R2 catch: the reviewer exemption is the subagent_type `agent-swarm:agent-swarm-reviewer` only; the prompt\'s first line, `Role: reviewer` and a later line do not lift it', () => {
   for (const n of ['r2c', 'r2d', 'r2l']) caseOk(byId(n));
-  const pass = (prompt) => assert.equal(runCase({ files: { 'PLAN.md': pieces('8a', ['impl', 'review']) }, prompt }).decision, 'pass', prompt);
+  const pass = (prompt) => assert.equal(runCase({ files: { 'PLAN.md': pieces('8a', ['impl', 'review']) }, prompt, type: REVIEWER_TYPE }).decision, 'pass', prompt);
   const held = (prompt) => assert.equal(runCase({ files: { 'PLAN.md': pieces('8a', ['impl', 'review']) }, prompt }).decision, 'R2', prompt);
   pass('agent-swarm: reviewer\nPiece: whole\n');
   pass('\n\nagent-swarm: Reviewer (opus)\nPiece: whole\n');
+  held('agent-swarm: reviewer\nPiece: whole\n');
   held('Role: reviewer\nPiece: whole\n');
   held('agent-swarm: implementer\nagent-swarm: reviewer\n');
   held('Please\nagent-swarm: reviewer\n');
@@ -1308,9 +1310,11 @@ const runC = (w, file, opts) => linesOf(runEntry(HOOK_C, postC(SID, w, file, opt
 const planPath = (w) => planFile(w, ID8);
 const specPath = (w, id = '1') => specFileOf(w, ID8, id);
 
-test('K14 catch, the run: plan-write.mjs at two writes of PLAN.md with the Reason of row 8a changed and its Step kept prints the K14 item at the second write, at the row\'s line; a `rows` record is appended per write that changes the rows; the same file again prints no K14', () => {
+/** K14's text, as SPEC-3.md R10 gives it, word for word; `n` is the `#` of the row. */
+const K14_R10 = (n) => `step ${n}: the Reason changed and the Step did not since the last write. Name in your reply what changed the Reason. The human rejected the old reason or its step: drop the step, since a step kept under a new reason makes the reason an excuse, and reply with the reason before a new one. Otherwise: keep the step when it follows from the new Reason, and say why it does.`;
+
+test('K14 catch, the run: plan-write.mjs at two writes of PLAN.md, with no agent launched for the step, with the Reason of row 8a changed and its Step kept prints the K14 item (the text of SPEC-3.md R10) at the second write, at the row\'s line; a `rows` record is appended per write that changes the rows, and no other record is written; the same file again prints no K14', () => {
   const w = mkRoot();
-  const k14 = (n) => `step ${n}: the Reason changed and the Step did not since the last write. A step kept under a new reason makes the reason an excuse: drop the step and reply with the reason before a new one.`;
   const rowsOf = (reason) => [{ n: '8a', reason, step: 'two' }, { n: '9', reason: REASON, step: 'three' }];
   const first = planWith(STEPS);
   put(w, { 'PLAN.md': first });
@@ -1320,10 +1324,33 @@ test('K14 catch, the run: plan-write.mjs at two writes of PLAN.md with the Reaso
   const second = first.replace(REASON, NEW_REASON);
   assert.notEqual(second, first);
   put(w, { 'PLAN.md': second });
-  assert.deepEqual(runC(w, planPath(w)), [HOOK_C_FIRST, `PLAN.md:${lineOf(second, '| 8a |')}: ${k14('8a')}`], 'the second write: the Reason of 8a changed, its Step did not');
-  assert.deepEqual(records(w, SID).map((r) => [r.event, r.rows]), [['rows', rowsOf(REASON)], ['rows', rowsOf(NEW_REASON)]], 'the second write appends the rows again');
+  assert.deepEqual(runC(w, planPath(w)), [HOOK_C_FIRST, `PLAN.md:${lineOf(second, '| 8a |')}: ${K14_R10('8a')}`], 'the second write: the Reason of 8a changed, its Step did not, no agent was launched');
+  assert.deepEqual(records(w, SID).map((r) => [r.event, r.rows]), [['rows', rowsOf(REASON)], ['rows', rowsOf(NEW_REASON)]], 'the second write appends the rows again, and the state file holds no other record');
   assert.deepEqual(runC(w, planPath(w)), [], 'the same file again: the rows are the last record\'s, no K14 and no new record');
   assert.equal(records(w, SID).length, 2);
+});
+
+test('K14 catch, the run, per row: with no agent launched, a write that changes the Reason of two rows (Steps kept) prints one K14 item per row, in table order, each with its own #; a later write by Edit that changes one of them prints that item alone', () => {
+  const w = mkRoot();
+  const first = planWith(STEPS);
+  put(w, { 'PLAN.md': first });
+  assert.deepEqual(runC(w, planPath(w)), [], 'the first write: no item');
+  const R8A = 'a call is refused -> the plan has no step for it -> the session that sends the call';
+  const R9 = 'a plan row changes -> the hook compares it with the last write -> the session that wrote the row';
+  const second = first.replace(`| 8a | ${REASON} |`, `| 8a | ${R8A} |`).replace(`| 9 | ${REASON} |`, `| 9 | ${R9} |`);
+  assert.ok(second.includes(R8A) && second.includes(R9) && !second.includes(REASON));
+  put(w, { 'PLAN.md': second });
+  assert.deepEqual(runC(w, planPath(w)), [
+    HOOK_C_FIRST,
+    `PLAN.md:${lineOf(second, '| 8a |')}: ${K14_R10('8a')}`,
+    `PLAN.md:${lineOf(second, '| 9 |')}: ${K14_R10('9')}`,
+  ], 'the second write: both Reasons changed, both Steps kept');
+  const R9_AGAIN = 'the check reads the row -> it asks what changed the Reason -> the session that wrote the row';
+  const third = second.replace(`| 9 | ${R9} |`, `| 9 | ${R9_AGAIN} |`);
+  assert.notEqual(third, second);
+  put(w, { 'PLAN.md': third });
+  assert.deepEqual(runC(w, planPath(w), { tool: 'edit' }), [HOOK_C_FIRST, `PLAN.md:${lineOf(third, '| 9 |')}: ${K14_R10('9')}`], 'the third write, by Edit: the Reason of 9 changed, the Reason of 8a is the last write\'s');
+  assert.equal(records(w, SID).length, 3, 'one `rows` record per write that changed the rows, and no other record');
 });
 
 test('K1 catch, repeat: the same item is printed at two writes in a row, as a line of the file with no line number; an edit that removes it prints no byte', () => {
@@ -1489,7 +1516,7 @@ test('plan-write.mjs: no byte for a file outside a plan folder, a review file, S
   for (const name of ['review-step-8a.md', 'SPEC.md', 'SPEC-a.md', 'spec-1.md', 'SPEC-1.txt']) {
     assert.equal(runEntry(HOOK_C, postC(SID, w, join(planDir(w, ID8), name)), w).stdout, '', name);
   }
-  assert.equal(runEntry(HOOK_C, postC(SID, w, planFile(w, ID8), { tool: 'pwsh' }), w).stdout, '');
+  assert.equal(runEntry(HOOK_C, postC(SID, w, planFile(w, ID8), { tool: 'PowerShell' }), w).stdout, '');
   assert.equal(runEntry(HOOK_C, postC(SID, w, planFile(w, ID8), { tool: 'subagent' }), w).stdout, '');
   assert.equal(runEntry(HOOK_C, postC(SID, w, join(planDir(w, ID8), 'PLAN-missing.md')), w).stdout, '');
   assert.equal(runEntry(HOOK_C, postC(SID, w, join(planDir(w, ID8), 'SPEC-3.md')), w).stdout, '', 'a spec file that does not stand');
@@ -2223,10 +2250,10 @@ describe('the scripts run as processes', { concurrency: true }, () => {
   test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.md and a .gitignore; the id may be bare; no id, or an id that does not match, is exit 1 with one line on stderr', async () => {
     const w = mkRoot();
     const make = (args, { env = {} } = {}) => {
-      const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node', DSH_SESSION_ID: '', ...env };
-      delete e.CLAUDE_CODE_SESSION_ID; // a run inside a Claude Code session has it; the command takes it as the id when there is no other
-      delete e.CLAUDECODE; // a run inside a Claude Code session has it: with DSH_SESSION_ID not set it picks Claude Code's text, and this test holds DSH's
-      return spawnNode([MAKE, ...args], { cwd: w.cwd, env: e });
+      const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node' };
+      delete e.CLAUDE_CODE_SESSION_ID; // a run inside a Claude Code session has it; the command takes it as the id when there is no `--id`
+      delete e.CLAUDECODE; // a run inside a Claude Code session has it; the command reads no such variable
+      return spawnNode([MAKE, ...args], { cwd: w.cwd, env: { ...e, ...env } });
     };
     const a = await make(['--id', SID]);
     assert.equal(a.status, 0, a.stderr);
@@ -2237,48 +2264,24 @@ describe('the scripts run as processes', { concurrency: true }, () => {
     const [b, c, d, noId, badId] = await Promise.all([
       make(['--id', SID]),
       make(['--id', SUB]),
-      make([], { env: { DSH_SESSION_ID: 'session-aaaa0003-0000-4000-8000-000000000003' } }),
+      make([], { env: { CLAUDE_CODE_SESSION_ID: 'aaaa0003-0000-4000-8000-000000000003' } }),
       make([]),
       make(['--id', 'abc']),
     ]);
     assert.equal(b.stdout, `Plan of this session: ${planFile(w, ID8)} (it was there).\n`);
     assert.equal(c.status, 0);
     assert.deepEqual(readdirSync(planDir(w, SUB8)).sort(), ['.gitignore', 'PLAN.md']);
-    assert.equal(d.status, 0, 'the id from the env');
+    assert.equal(d.status, 0, 'the id from CLAUDE_CODE_SESSION_ID');
     assert.ok(existsSync(planFile(w, 'aaaa0003')));
     for (const r of [noId, badId]) {
       assert.equal(r.status, 1);
       assert.equal(r.stdout, '');
       assert.equal(r.stderr.trim().split('\n').length, 1);
     }
-    assert.match(noId.stderr, /no session id: pass --id <id>, or set DSH_SESSION_ID\./);
-    assert.match(badId.stderr, /does not match/);
+    assert.match(noId.stderr, /no session id: pass --id <id>, or set CLAUDE_CODE_SESSION_ID\./);
+    assert.match(badId.stderr, /does not start with 8 characters/);
     const lib = makeOwnPlan({}, w.cwd, ['--id']);
     assert.equal(lib.code, 1);
-  });
-
-  test('called-files.mjs: the message to a lead and to a designer names plan-make.mjs and PLAN.md, and says the spec of a step is a file SPEC-<id>.md beside it (section 10 of the install spec)', async () => {
-    const planStep = /^1\. Make your plan, PLAN\.md: node ".*plan-make\.mjs"( --id \S+)?, run in the folder your dispatch names for it, else in your working folder\. The spec of a step is a file SPEC-<id>\.md beside it, by the template the plan names\.$/;
-    // No skill of the PC that runs the test is read: DSH_HOME names a scratch home with the skill folder in it.
-    const dshHome = mkdtempSync(join(tmpdir(), 'called-files-plan-step-'));
-    try {
-      const skillDir = join(dshHome, 'skills', 'agent-swarm');
-      mkdirSync(join(skillDir, 'references'), { recursive: true });
-      writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: agent-swarm\n---\n');
-      for (const file of ['called', 'lead', 'designer']) writeFileSync(join(skillDir, 'references', `${file}.md`), `# ${file}\n`);
-      const types = ['lead', 'designer'];
-      const runs = await Promise.all(types.map((type) => spawnNode([join(CH, 'called-files.mjs'), '--print', type], { env: { ...process.env, DSH_HOME: dshHome } })));
-      types.forEach((type, i) => {
-        const r = runs[i];
-        assert.equal(r.status, 0, r.stderr);
-        const lines = r.stdout.split('\n');
-        assert.ok(lines.some((l) => planStep.test(l)), `${type}: ${r.stdout}`);
-        assert.ok(r.stdout.includes('plan-make.mjs') && r.stdout.includes('PLAN.md') && r.stdout.includes('SPEC-<id>.md'), `${type}: ${r.stdout}`);
-        assert.ok(!r.stdout.includes('SPEC.md') && !r.stdout.includes('Make your plan and spec'), `${type}: the old text of the line is gone`);
-      });
-    } finally {
-      rmSync(dshHome, { recursive: true, force: true });
-    }
   });
 
   test('hook C, the later plan: no byte for a folder named PLAN-LATER.md, for a file in another letter case or of another name, and for PLAN-LATER.md outside the plan folder of the session; the file PLAN-LATER.md of 10001 chars in the plan folder prints its item (control)', async () => {

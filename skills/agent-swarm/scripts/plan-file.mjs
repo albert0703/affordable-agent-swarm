@@ -1,5 +1,4 @@
-// plan-file.mjs - UserPromptSubmit command hook in Claude Code's format, run by DeepSeek Harness through its Claude Code
-// hooks bridge (profiles\claude\claude-hooks\hooks.json). Hook A of the plan hooks; the logic is in plan-lib.mjs
+// plan-file.mjs - UserPromptSubmit command hook in Claude Code's format. Hook A of the plan hooks; the logic is in plan-lib.mjs
 // beside this file.
 //
 // At a message to a session the human talks to (`session-<uuid>`), in the folder it works in, or to a subagent session

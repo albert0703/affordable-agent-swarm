@@ -16,7 +16,7 @@
 //     process (async: the cases of the file run at the same time, each in its folder);
 //   - a case that checks which plan and which spec files `reload` finds for the payload (B1c, B1d, B1e, B2b, B3b-B3f) calls `reloadPlan` of
 //     plan-lib.mjs in this process, the function `cc-hook.mjs reload` runs for main, with the payload as cc-hook.mjs's `translate` gives it
-//     to it (`session-<id>` and `harness` added). The text built from that result is the one the process cases above check;
+//     to it (`session-<id>` added). The text built from that result is the one the process cases above check;
 //   - the blank plan of a case is made by `planFileAnswer` (what the UserPromptSubmit row runs) or `makeOwnPlan` (what plan-make.mjs runs),
 //     called in this process, with PLAN_FILE_CLOCK=node (no powershell.exe start for the local time of the `made` record).
 // A call in this process sets the environment and the working folder of the case and puts them back before it returns (inCase), so no
@@ -91,7 +91,7 @@ function mkCase() {
 function envOf(c) {
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
-    if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|CLAUDECODE$|CLAUDE_PLUGIN_DATA$|CLAUDE_PLUGIN_ROOT$|CLAUDE_CODE_SESSION_ID$|DSH_SESSION_ID$|AGENT_SWARM_SETTINGS$|PLAN_FILE_)/i.test(name)) delete env[name];
+    if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|CLAUDECODE$|CLAUDE_PLUGIN_DATA$|CLAUDE_PLUGIN_ROOT$|CLAUDE_CODE_SESSION_ID$|AGENT_SWARM_SETTINGS$|PLAN_FILE_)/i.test(name)) delete env[name];
   }
   return {
     ...env, CLAUDE_CONFIG_DIR: c.config, CLAUDE_PLUGIN_DATA: c.data, PLAN_FILE_STATE_DIR: c.state, PLAN_FILE_CLOCK: 'node', HOME: c.home, USERPROFILE: c.home, TEMP: c.home, TMP: c.home, TMPDIR: c.home,
@@ -139,8 +139,8 @@ function inCase(c, fn) {
 }
 const sessionStart = (c, extra = {}) => ({ session_id: SID, transcript_path: c.transcript, cwd: c.proj, hook_event_name: 'SessionStart', source: 'compact', ...extra });
 const agentStart = (c, type) => sessionStart(c, { agent_id: AGENT, agent_type: `agent-swarm:agent-swarm-${type}` });
-/** The payload of main as `translate` of cc-hook.mjs hands it on: the session id as `session-<id>`, and the key `harness`. */
-const translated = (payload) => ({ ...payload, session_id: `session-${payload.session_id}`, harness: 'claude-code' });
+/** The payload of main as `translate` of cc-hook.mjs hands it on: the session id as `session-<id>`. */
+const translated = (payload) => ({ ...payload, session_id: `session-${payload.session_id}` });
 /** What `reload` finds for main of case `c`: `{ plan, specs }` or null (reloadPlan of plan-lib.mjs, the function `cc-hook.mjs reload` runs for main). */
 const reloadOf = (c) => inCase(c, () => reloadPlan(translated(sessionStart(c))));
 

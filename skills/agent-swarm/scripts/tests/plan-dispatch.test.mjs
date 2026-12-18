@@ -1,6 +1,6 @@
 // Tests for ../plan-dispatch.mjs (hook B, PreToolUse on `subagent`), rows T18-T26, T42, T43 and T52 of
-// the spec of the plan hooks (the rows of hook A, the command and the bridge form are in plan-file.test.mjs).
-// A payload is the one the Claude Code hooks bridge sends, in a folder under the temp folder made per test: `cwd`, and the
+// the spec of the plan hooks (the rows of hook A, the command and the pwsh command form are in plan-file.test.mjs).
+// A payload is the one cc-hook.mjs's translate gives a Claude Code call (a reviewer is named by its `subagent_type`), in a folder under the temp folder made per test: `cwd`, and the
 // state folder PLAN_FILE_STATE_DIR. The clock is PLAN_FILE_NOW. `run` calls planDispatchAnswer, the function the hook script
 // runs, in this process with the variables set around the call, PLAN_FILE_CLOCK=node among them: the local time written into a
 // made plan and a `made` record is node's (`nodeLocal`), and no powershell.exe starts. Two tests start plan-dispatch.mjs as a
@@ -171,7 +171,7 @@ const expectedR1 = (w, id8) => `Blocked by plan-dispatch.mjs: ${planFile(w, id8)
 // `specName`: the name on disk of the spec file of the refused step, or null when no such file stands (section 8 of the install spec).
 const expectedR2 = (w, id8, sid, n, k, file, specName = null) => [
   `Blocked by plan-dispatch.mjs: step ${n} of ${file} has ${k} pieces for other sessions and no ${reviewPath(w, id8, n)}.`,
-  `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its prompt's first line is "agent-swarm: reviewer", and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(w, id8)} ${specName === null ? '' : `and the spec of the step, ${join(planDir(w, id8), specName)}, `}and writes ${reviewPath(w, id8, n)}. Its task:`,
+  `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its \`subagent_type\` is \`agent-swarm:agent-swarm-reviewer\`, and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(w, id8)} ${specName === null ? '' : `and the spec of the step, ${join(planDir(w, id8), specName)}, `}and writes ${reviewPath(w, id8, n)}. Its task:`,
   '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.',
   `2. What it would have to ask before it could do the first piece of step ${n} from these files.`,
   '3. A wrong result of a piece that its Shown done by passes.',
@@ -182,8 +182,10 @@ const expectedR2 = (w, id8, sid, n, k, file, specName = null) => [
   `He asked to pass the review: write his words and their seq into ${reviewPath(w, id8, n)}, then send this call again.`,
 ].join('\n');
 
-const IMPLEMENTER = { description: 'x', prompt: 'agent-swarm: implementer\nModel: sonnet-5.5\nEffort: high\nPiece: 1 of 1 - test\nTask: x' };
-const REVIEWER = { description: 'x', prompt: 'agent-swarm: reviewer\nModel: opus-5.5\nEffort: xhigh\nPiece: 1 of 1 - test\nTask: review' };
+const IMPLEMENTER_TYPE = 'agent-swarm:agent-swarm-implementer';
+const REVIEWER_TYPE = 'agent-swarm:agent-swarm-reviewer';
+const IMPLEMENTER = { description: 'x', subagent_type: IMPLEMENTER_TYPE, prompt: 'agent-swarm: implementer\nModel: sonnet-5.5\nEffort: high\nPiece: 1 of 1 - test\nTask: x' };
+const REVIEWER = { description: 'x', subagent_type: REVIEWER_TYPE, prompt: 'agent-swarm: reviewer\nModel: opus-5.5\nEffort: xhigh\nPiece: 1 of 1 - test\nTask: review' };
 /** A plan whose step 1 sends out two sessions. */
 const heldPlan = () => planText({ tail: stepBlock(1, ['implementer', 'reviewer']) });
 
@@ -267,23 +269,23 @@ test('T22: B, a step held for review, prompt agent-swarm: implementer: a deny wi
   assert.ok(reason.includes('step 1 of') && reason.includes('has 2 pieces for other sessions') && reason.includes(reviewPath(w, ID8, 1)));
 });
 
-test('T23: B, the same, prompt agent-swarm: reviewer; and a prompt with two empty lines before `Agent-Swarm: Reviewer`: no stdout, both times', () => {
+test('T23: B, the same, subagent_type the reviewer\'s; and a prompt with two empty lines before `Agent-Swarm: Reviewer`: no stdout, both times', () => {
   const w = mkWork();
   writePlan(w, ID8, heldPlan());
   assert.equal(run(pre(SID, w, REVIEWER), w).stdout, '');
-  assert.equal(run(pre(SID, w, { description: 'x', prompt: '\n\nAgent-Swarm: Reviewer\nModel: opus-5.5\nTask: review' }), w).stdout, '');
+  assert.equal(run(pre(SID, w, { description: 'x', subagent_type: REVIEWER_TYPE, prompt: '\n\nAgent-Swarm: Reviewer\nModel: opus-5.5\nTask: review' }), w).stdout, '');
 });
 
 // Added with design 1's rows :88-:91 (design-1-lines.md): the old first line passes no more, and a type that only
 // starts with `reviewer` is no reviewer.
-test('T23b: B, a step held for review, prompt Role: reviewer (the old first line) or agent-swarm: reviewers: a deny with R2, which names the new first line', () => {
+test('T23b: B, a step held for review, subagent_type `reviewer` (the old role name), `agent-swarm:agent-swarm-reviewers` or the implementer\'s: a deny with R2, which names the reviewer\'s subagent_type', () => {
   const w = mkWork();
   writePlan(w, ID8, heldPlan());
-  for (const first of ['Role: reviewer', 'agent-swarm: reviewers', 'agent-swarm: implementer']) {
+  for (const [first, subagent_type] of [['Role: reviewer', 'reviewer'], ['agent-swarm: reviewers', 'agent-swarm:agent-swarm-reviewers'], ['agent-swarm: implementer', IMPLEMENTER_TYPE]]) {
     const prompt = `${first}\nModel: opus-5.5\nEffort: xhigh\nPiece: 1 of 1 - test\nTask: review`;
-    const reason = denyOf(run(pre(SID, w, { description: 'x', prompt }), w));
+    const reason = denyOf(run(pre(SID, w, { description: 'x', subagent_type, prompt }), w));
     assert.equal(reason, expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)), first);
-    assert.ok(reason.includes('its prompt\'s first line is "agent-swarm: reviewer"'), first);
+    assert.ok(reason.includes('its `subagent_type` is `agent-swarm:agent-swarm-reviewer`'), first);
   }
 });
 
@@ -297,9 +299,9 @@ test('T24: B, the same, the review file present with text: no stdout', () => {
 // ---- when B does not act, and errors -------------------------------------------------------------------------------
 
 // The two cases of T25 that were the old switch (no hooks-on; an `except` line: no stdout) are gone: the rule ends them; `no switch b1` to `b4` hold the rule.
-test('T25: B, tool_name pwsh; bare-uuid id with no plan folder: no stdout, 2 times', () => {
+test('T25: B, tool_name PowerShell; bare-uuid id with no plan folder: no stdout, 2 times', () => {
   const cases = {
-    'tool_name pwsh': (w) => pre(SID, w, { command: 'ls' }, { tool_name: 'pwsh' }),
+    'tool_name PowerShell': (w) => pre(SID, w, { command: 'ls' }, { tool_name: 'PowerShell' }),
     'bare-uuid id': (w) => pre(SUB, w, IMPLEMENTER),
   };
   for (const [name, make] of Object.entries(cases)) {
@@ -316,13 +318,14 @@ test('T25: B, tool_name pwsh; bare-uuid id with no plan folder: no stdout, 2 tim
 
 // ---- beyond the rows -----------------------------------------------------------------------------------------------
 
-test('X1: a reviewer line that is not the first line with text does not pass; a tool name that starts with subagent is acted on', () => {
+test('X1: a reviewer line that is not the first line with text does not pass; a call with no prompt is refused; a call of the tool subagent_fork gets no byte', () => {
   const w = mkWork();
   writePlan(w, ID8, heldPlan());
-  const second = { description: 'x', prompt: 'Task: review the plan\nagent-swarm: reviewer\nModel: opus-5.5' };
+  const second = { description: 'x', subagent_type: IMPLEMENTER_TYPE, prompt: 'Task: review the plan\nagent-swarm: reviewer\nModel: opus-5.5' };
   assert.equal(denyOf(run(pre(SID, w, second), w)), expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)));
-  assert.equal(denyOf(run(pre(SID, w, IMPLEMENTER, { tool_name: 'subagent_fork' }), w)), expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)));
   assert.equal(denyOf(run(pre(SID, w, {}), w)), expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)), 'a call with no prompt');
+  // The same session, plan and call under a tool name that only begins with `subagent`: hook B acts on the tool `subagent` alone.
+  assert.equal(run(pre(SID, w, second, { tool_name: 'subagent_fork' }), w).stdout, '', 'the tool subagent_fork');
 });
 
 test('X2: with several steps held the lowest number is named; a reviewed step is passed over; one piece of Me does not count', () => {
@@ -338,12 +341,12 @@ test('X4: a Piece line that names a step in work is held by that step\'s review 
   const w = mkWork();
   writePlan(w, ID8, planText({ tail: [...stepBlock(2, ['implementer', 'reviewer']), ...stepBlock(3, ['implementer', 'helper'])] }));
   writeFileSync(reviewPath(w, ID8, 3), 'reviewed\n');
-  const call = (piece) => ({ description: 'x', prompt: `agent-swarm: implementer\nModel: sonnet-5.5\nEffort: high\nPiece: ${piece}\nTask: x` });
+  const call = (piece) => ({ description: 'x', subagent_type: IMPLEMENTER_TYPE, prompt: `agent-swarm: implementer\nModel: sonnet-5.5\nEffort: high\nPiece: ${piece}\nTask: x` });
   assert.equal(run(pre(SID, w, call('1 of 6 — PLAN.md, step 3, piece 3a')), w).stdout, '', 'step 3, reviewed');
   assert.equal(denyOf(run(pre(SID, w, call('1 of 2 — PLAN.md, Step 2, piece 2c')), w)), expectedR2(w, ID8, SID, 2, 2, planFile(w, ID8)), 'step 2');
   assert.equal(denyOf(run(pre(SID, w, call('1 of 1 — step 9, piece 9a')), w)), expectedR2(w, ID8, SID, 2, 2, planFile(w, ID8)), 'step 9, not in work');
   assert.equal(denyOf(run(pre(SID, w, call('whole — one trial')), w)), expectedR2(w, ID8, SID, 2, 2, planFile(w, ID8)), 'no step');
-  const late = { description: 'x', prompt: 'agent-swarm: implementer\nTask: x\nstep 3 is named here, not on a Piece line' };
+  const late = { description: 'x', subagent_type: IMPLEMENTER_TYPE, prompt: 'agent-swarm: implementer\nTask: x\nstep 3 is named here, not on a Piece line' };
   assert.equal(denyOf(run(pre(SID, w, late), w)), expectedR2(w, ID8, SID, 2, 2, planFile(w, ID8)), 'step outside the Piece line');
 });
 
@@ -375,7 +378,7 @@ test('T43: B, a step in work whose pieces have the Who cells `Me (holder)`, `me.
   assert.equal(denyOf(held(['`myself`', '**Holder**', 'Reviewer', 'Implementer', '', ''])), expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)), 'myself and holder are the session; two others count; empty cells do not');
 });
 
-test('T52: B, a step held for review, the prompt with `agent-swarm: reviewer` on its third line of text: a deny with R2', () => {
+test('T52: B, a step held for review, subagent_type the implementer\'s, the prompt with `agent-swarm: reviewer` on its third line of text: a deny with R2', () => {
   const w = mkWork();
   writePlan(w, ID8, heldPlan());
   const prompts = [
@@ -383,7 +386,7 @@ test('T52: B, a step held for review, the prompt with `agent-swarm: reviewer` on
     '\nTask: review the plan\n\n\nModel: opus-5.5\n\nagent-swarm: Reviewer\nEffort: xhigh',
   ];
   for (const prompt of prompts) {
-    assert.equal(denyOf(run(pre(SID, w, { description: 'x', prompt }), w)), expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)), JSON.stringify(prompt));
+    assert.equal(denyOf(run(pre(SID, w, { description: 'x', subagent_type: IMPLEMENTER_TYPE, prompt }), w)), expectedR2(w, ID8, SID, 1, 2, planFile(w, ID8)), JSON.stringify(prompt));
   }
 });
 
@@ -410,7 +413,7 @@ test('X5: the reviewer line names the spec file of the refused step with the nam
     const lines = reason.split('\n');
     return { w, lines, reason, review: lines[0].match(/ and no (.+)\.$/)[1] };
   };
-  const reads = (r, specName) => `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its prompt's first line is "agent-swarm: reviewer", and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(r.w, ID8)} ${specName === null ? '' : `and the spec of the step, ${join(planDir(r.w, ID8), specName)}, `}and writes ${r.review}. Its task:`;
+  const reads = (r, specName) => `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its \`subagent_type\` is \`agent-swarm:agent-swarm-reviewer\`, and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(r.w, ID8)} ${specName === null ? '' : `and the spec of the step, ${join(planDir(r.w, ID8), specName)}, `}and writes ${r.review}. Its task:`;
   let r = refusal('## Step 2A, in work: x', { 'SPEC-2a.md': '# a thing\n' });
   assert.match(r.lines[0], /^Blocked by plan-dispatch\.mjs: step 2[aA] of /);
   assert.equal(r.lines[1], reads(r, 'SPEC-2a.md'), 'a block 2A, a file SPEC-2a.md');
@@ -504,14 +507,14 @@ test('no switch b3: B, a bare-uuid session: acted on when its plan folder exists
   }
 });
 
-test('no switch b4: B acts on the tool `subagent` only: the same session, folder and plan state get no byte and no file for the tool pwsh and a refusal for the tool `subagent`; with `plan\\hooks-on` in each of its states', () => {
+test('no switch b4: B acts on the tool `subagent` only: the same session, folder and plan state get no byte and no file for the tool PowerShell and a refusal for the tool `subagent`; with `plan\\hooks-on` in each of its states', () => {
   for (const state of STATE_NAMES) {
     const w = mkWork();
     setSwitch(w, state, ID8);
-    const r = run(pre(SID, w, { command: 'ls' }, { tool_name: 'pwsh' }), w);
-    assert.equal(r.stdout, '', `pwsh: ${state}`);
-    assert.deepEqual(planFolders(w), [], `no folder made for pwsh: ${state}`);
-    assert.deepEqual(stateFiles(w), [], `no state file for pwsh: ${state}`);
+    const r = run(pre(SID, w, { command: 'ls' }, { tool_name: 'PowerShell' }), w);
+    assert.equal(r.stdout, '', `PowerShell: ${state}`);
+    assert.deepEqual(planFolders(w), [], `no folder made for PowerShell: ${state}`);
+    assert.deepEqual(stateFiles(w), [], `no state file for PowerShell: ${state}`);
     assert.equal(denyOf(run(pre(SID, w, IMPLEMENTER), w)), expectedR1(w, ID8), `control, the tool subagent: ${state}`);
   }
 });

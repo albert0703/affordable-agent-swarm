@@ -2,7 +2,7 @@
 // spec R18, M25). The manifest is where Claude Code's user sets the model and the effort of an agent type and the timer's marks.
 //
 // What row UC's cell "What its tests hold" asks, one test group each:
-//   - the keys of `userConfig` equal `KEYS` of `../settings.mjs` (the reader's keys) without `overdue_minutes`, which the DSH timer alone has, in order;
+//   - the keys of `userConfig` equal `KEYS` of `../settings.mjs` (the reader's keys), in order;
 //   - per option, `type` is the table of section (1)'s `type` (`string`), `title` and `description` are the table's words;
 //   - per option, no `options`, `default`, `required` or `min`.
 // Nothing else of the manifest is held: its name, version and description are no clause of the row.
@@ -20,9 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KEYS as ALL_KEYS } from '../settings.mjs';
-
-const KEYS = ALL_KEYS.filter((key) => key !== 'overdue_minutes'); // the keys of Claude Code: the overdue mark is the DSH timer's alone
+import { KEYS } from '../settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // <root>/skills/agent-swarm/scripts/tests
 const MANIFEST = process.env.PLUGIN_JSON

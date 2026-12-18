@@ -13,17 +13,17 @@
 // Where they run: each test works in a world made in a temp folder: the files the script reads, in their places of the repository
 // (`skills/agent-swarm/scripts/make-agents.mjs`, `scripts/settings.mjs` and `references/`; the skill's folder is `skills/agent-swarm/`
 // of the world). One test, the one that holds that no other file is written, works in a copy of the whole repository. The script is
-// run there, and the worktree is only read. HOME, USERPROFILE and DSH_HOME of the script's run point at an empty folder, so nothing of
+// run there, and the worktree is only read. HOME and USERPROFILE of the script's run point at an empty folder, so nothing of
 // this PC's home reaches the files. A test that needs other texts or other `DEFAULTS` writes them into its world, so the worktree's
 // `references/` and `scripts/` stay as they are. A model or an effort in a case comes from `DEFAULTS`; a description is held to what
-// M3 fixes for it (no `agent-swarm:` line, no DSH name, one text per type), not to words. The last test reads the repository's own
+// M3 fixes for it (no `agent-swarm:` line, no foreign name, one text per type), not to words. The last test reads the repository's own
 // `agents/` folder: the seven committed files equal what the script writes.
 // The tests run at the same time (see the end of the file): a run of the script is the script as the main module of a worker thread
 // that the test waits for (execWorker; the script exports no function, so a case cannot call it in the test), and no two tests
 // share a folder, a file or a variable that one of them changes: a test that changes or pins files has a world of its own; the base
 // world is only read. Two cases start a process: the run from another folder (a worker has the test run's working folder) and the
 // test that holds a worker run equal to a process run.
-// Run: node --test "scripts/tests/*.test.mjs"  (in skills/agent-swarm/, with DSH_HOME set to the repository's root)
+// Run: node --test "scripts/tests/*.test.mjs"  (in skills/agent-swarm/)
 import { test as nodeTest, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -39,7 +39,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { text as streamText } from 'node:stream/consumers';
 import { DEFAULTS } from '../settings.mjs';
-import { dshHits } from './dsh-names.mjs';
+import { foreignHits } from './foreign-names.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = realpathSync.native(join(HERE, '..', '..', '..', '..')); // the worktree's root: tests/ -> scripts/ -> agent-swarm/ -> skills/ -> root
@@ -92,7 +92,7 @@ const makeFullWorld = (...parts) => buildWorld(parts, (repo) => cp(REPO, repo, {
   filter: (src) => !['.git', 'node_modules', 'agents'].includes(relative(REPO, src).split(sep)[0]),
 }));
 
-const envOf = (w) => ({ ...process.env, DSH_HOME: w.home, HOME: w.home, USERPROFILE: w.home });
+const envOf = (w) => ({ ...process.env, HOME: w.home, USERPROFILE: w.home });
 /** `node <script> ...args` in `cwd` with `env`: { status, stdout, stderr } when the child ran and ended with an exit code; it rejects when the child could not start or was killed after the 120 s. */
 const execNode = (args, cwd, env) => new Promise((resolve, reject) => {
   execFile(process.execPath, args, { cwd, env, encoding: 'utf8', timeout: 120000, windowsHide: true }, (error, stdout, stderr) => {
@@ -376,11 +376,11 @@ test('the name and the description of each of the seven files are YAML that a pa
 });
 
 for (const t of TYPES) {
-  test(`dshHits gives no hit on the description and on the body of ${FILE(t)}`, async () => {
+  test(`foreignHits gives no hit on the description and on the body of ${FILE(t)}`, async () => {
     const { keys, body } = readFront(await base(), t);
     assert.ok(keys.has('description'), 'a description key');
-    assert.deepEqual(dshHits(yamlScalar(keys.get('description'), `${FILE(t)} description`)), [], 'the description');
-    assert.deepEqual(dshHits(body.join('\n')), [], 'the body');
+    assert.deepEqual(foreignHits(yamlScalar(keys.get('description'), `${FILE(t)} description`)), [], 'the description');
+    assert.deepEqual(foreignHits(body.join('\n')), [], 'the body');
   });
 }
 
@@ -778,8 +778,8 @@ test('no user value: a model set for each type in the plugin options of the envi
   const user = Object.fromEntries(TYPES.map((t) => [MODEL_KEY(t), other(t)]));
   for (const t of TYPES) assert.notEqual(user[MODEL_KEY(t)], DEFAULTS[MODEL_KEY(t)], `the user's model for ${t} differs from the default`);
   const env = Object.fromEntries(Object.entries(user).map(([k, v]) => [`CLAUDE_PLUGIN_OPTION_${k.toUpperCase()}`, v]));
-  const dshFile = join(w.tmp, 'user-settings.json');
-  writeFileSync(dshFile, JSON.stringify(user));
+  const userFile = join(w.tmp, 'user-settings.json');
+  writeFileSync(userFile, JSON.stringify(user));
   mkdirSync(join(w.home, '.agent-swarm'));
   writeFileSync(join(w.home, '.agent-swarm', 'settings.json'), JSON.stringify(user));
   mkdirSync(join(w.home, '.claude'));
@@ -787,7 +787,7 @@ test('no user value: a model set for each type in the plugin options of the envi
     enabledPlugins: { 'agent-swarm@zq': true },
     pluginConfigs: { 'agent-swarm@zq': { options: user } },
   }));
-  const r = await runWith(w, { ...env, AGENT_SWARM_SETTINGS: dshFile, CLAUDE_CONFIG_DIR: join(w.home, '.claude') });
+  const r = await runWith(w, { ...env, AGENT_SWARM_SETTINGS: userFile, CLAUDE_CONFIG_DIR: join(w.home, '.claude') });
   assert.equal(r.status, 0, `exit code ${r.status}; stderr: ${r.stderr.slice(0, 500)}`);
   const real = readAgents(await base());
   const written = readAgents(w);

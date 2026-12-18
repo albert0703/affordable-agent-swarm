@@ -13,7 +13,6 @@
 //   NPM-D2  planDispatchAnswer: the same for one of the seven agents, general-purpose and a call with no subagent_type
 //   NPM-D3  planDispatchAnswer, keeps: a called agent's call is answered alike in both modes; a main session's call has an answer
 //   NPM-H1  plan-file.mjs and plan-dispatch.mjs started through cc-hook.mjs: the same bytes and files in plan mode as in default mode
-//   NPM-K1  keeps: a payload with no `harness` key and `permission_mode` plan gets, from the three scripts, what default gets
 // A test works in a temp folder of its own, with an environment of its own, and the folders are removed at the end of the file's run.
 // Run: node --test scripts\tests\no-plan-mode.test.mjs
 import { describe, test as nodeTest, after } from 'node:test';
@@ -89,11 +88,11 @@ function mkWork() {
   w.reset();
   return w;
 }
-/** The machine's DSH_*, CLAUDE*, AGENT_SWARM* and PLAN_FILE* variables stay out; USERPROFILE and HOME are the work folder's home folder. PLAN_FILE_CLOCK=node: plan-lib's local time is node's own, so that no case starts powershell.exe (no case here checks Windows's time). */
+/** The machine's CLAUDE*, AGENT_SWARM* and PLAN_FILE* variables stay out; USERPROFILE and HOME are the work folder's home folder. PLAN_FILE_CLOCK=node: plan-lib's local time is node's own, so that no case starts powershell.exe (no case here checks Windows's time). */
 function hookEnv(w) {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (!/^(DSH_|CLAUDE|AGENT_SWARM|PLAN_FILE|USERPROFILE$|HOME$)/i.test(name)) env[name] = value;
+    if (!/^(CLAUDE|AGENT_SWARM|PLAN_FILE|USERPROFILE$|HOME$)/i.test(name)) env[name] = value;
   }
   return {
     ...env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PLUGIN_DATA: w.data, CLAUDE_PROJECT_DIR: w.cwd, PLAN_FILE_STATE_DIR: w.state,
@@ -108,12 +107,10 @@ async function exec(file, args, payload, w) {
 }
 /** `node cc-hook.mjs <script>` with a Claude Code payload on stdin. */
 const front = (script, payload, w) => exec(FRONT, [script], payload, w);
-/** A hook script started directly with a payload of DSH's form. */
-const direct = (script, payload, w) => exec(join(SCRIPTS, script), [], payload, w);
 
-/** `fn` in this process with the environment of a hook run: the work folder's state folder and clock, its home folder; the machine's DSH and Claude Code variables out. */
+/** `fn` in this process with the environment of a hook run: the work folder's state folder and clock, its home folder; the machine's Claude Code variables out. */
 function inEnv(w, fn) {
-  const names = ['PLAN_FILE_STATE_DIR', 'PLAN_FILE_NOW', 'PLAN_FILE_CLOCK', 'USERPROFILE', 'HOME', 'DSH_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID',
+  const names = ['PLAN_FILE_STATE_DIR', 'PLAN_FILE_NOW', 'PLAN_FILE_CLOCK', 'USERPROFILE', 'HOME', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID',
     'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_DATA', 'CLAUDE_PROJECT_DIR'];
   const saved = names.map((name) => [name, process.env[name]]);
   for (const name of names) delete process.env[name];
@@ -154,28 +151,18 @@ function rawCall(w, mode, type, over = {}, { agent = false } = {}) {
   };
 }
 // The same events as the hook scripts receive them from `cc-hook.mjs`, for the two functions of plan-lib.mjs called in this process:
-// `harness` is `claude-code`, the tool is `subagent`, the session id is `session-<uuid>` (a called agent's: its own id).
+// the tool is `subagent`, the session id is `session-<uuid>` (a called agent's: its own id).
 const SID = `session-${SESSION}`;
 const ccPrompt = (w, mode) => ({
-  session_id: SID, hook_event_name: 'UserPromptSubmit', prompt: 'tidy the notes folder', cwd: w.cwd, permission_mode: mode, harness: 'claude-code',
+  session_id: SID, hook_event_name: 'UserPromptSubmit', prompt: 'tidy the notes folder', cwd: w.cwd, permission_mode: mode,
 });
 function ccCall(w, mode, type, over = {}, { agent = false } = {}) {
   return {
     session_id: agent ? AGENT_ID : SID, ...(agent ? { agent_id: AGENT_ID, agent_type: seven('lead') } : {}),
-    hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_use_id: 'toolu_01NPMtest', cwd: w.cwd, permission_mode: mode, harness: 'claude-code',
-    tool_input: { description: 'survey the hook scripts', prompt: SKILL_PROMPT, provider: 'anthropic', subagent_type: type, run_in_background: true, ...over },
+    hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_use_id: 'toolu_01NPMtest', cwd: w.cwd, permission_mode: mode,
+    tool_input: { description: 'survey the hook scripts', prompt: SKILL_PROMPT, subagent_type: type, run_in_background: true, ...over },
   };
 }
-// DSH's form of the same events: no `harness` key, the tool `subagent`, a prompt that starts with `agent-swarm: <type>`.
-const dshPrompt = (w, mode) => ({
-  session_id: `session-${SESSION}`, transcript_path: '', cwd: w.cwd, permission_mode: mode, hook_event_name: 'UserPromptSubmit', prompt: 'tidy the notes folder',
-});
-const dshCall = (w, mode, input) => ({
-  session_id: `session-${SESSION}`, transcript_path: '', cwd: w.cwd, permission_mode: mode, hook_event_name: 'PreToolUse', tool_name: 'subagent',
-  tool_use_id: 'call-1', tool_input: { description: 'x', provider: 'anthropic', model: 'sonnet', reasoning_effort: 'high', ...input },
-});
-const DSH_FORM = 'agent-swarm: implementer\nPiece: 1 of 1 — test fixture\nTask: check the file';
-
 // ---- the comparison -------------------------------------------------------------------------------------------------------------
 /** Runs a check; when it throws, the first line of its message goes into `problems` and the test goes on, so that one run shows the checks that fail. */
 function soft(problems, fn) {
@@ -421,39 +408,6 @@ test('NPM-H1 plan-file.mjs and plan-dispatch.mjs started through cc-hook.mjs pri
     soft(problems, () => assert.equal(pair.plan.r.stdout, pair.default.r.stdout, `${label}: plan mode printed ${show(pair.plan.r.stdout)}, default mode printed ${show(pair.default.r.stdout)}`));
     soft(problems, () => assert.deepEqual(pair.plan.files, pair.default.files, `${label}: the files of plan mode and of default mode`));
   }
-  assertNoProblems(problems);
-});
-
-// ============================== a payload with no harness key =============================================================================
-
-test('NPM-K1 keeps: a payload of DSH\'s form (no harness key) with permission_mode plan gets, from the three scripts, the bytes and files it gets with default', async () => {
-  const problems = [];
-  const both = async (script, makeInput) => {
-    const w = mkWork();
-    const out = {};
-    for (const mode of ['plan', 'default']) {
-      w.reset();
-      out[mode] = { r: await direct(script, makeInput(w, mode), w), files: filesOf(w.root) };
-    }
-    return out;
-  };
-  const cases = [
-    ['plan-file.mjs', 'plan-file.mjs', (w, mode) => dshPrompt(w, mode)],
-    ['dispatch-guard.mjs, Explore, no Piece: line', 'dispatch-guard.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: PLAIN })],
-    ['dispatch-guard.mjs, Plan, no Piece: line', 'dispatch-guard.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Plan', prompt: PLAIN })],
-    ['dispatch-guard.mjs, Explore, with a Piece: line', 'dispatch-guard.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: DSH_FORM })],
-    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: DSH_FORM })],
-    ['plan-dispatch.mjs, no subagent_type', 'plan-dispatch.mjs', (w, mode) => dshCall(w, mode, { prompt: DSH_FORM })],
-  ];
-  let printed = 0;
-  const pairs = await Promise.all(cases.map(([, script, makeInput]) => both(script, makeInput)));
-  for (const [i, [label]] of cases.entries()) {
-    const pair = pairs[i];
-    if (pair.default.r.stdout !== '') printed += 1;
-    soft(problems, () => assert.equal(pair.plan.r.stdout, pair.default.r.stdout, `${label}: plan mode printed ${show(pair.plan.r.stdout)}, default mode printed ${show(pair.default.r.stdout)}`));
-    soft(problems, () => assert.deepEqual(pair.plan.files, pair.default.files, `${label}: the files of plan mode and of default mode`));
-  }
-  assert.ok(printed > 0, 'control: default mode printed an answer for at least one of the cases');
   assertNoProblems(problems);
 });
 

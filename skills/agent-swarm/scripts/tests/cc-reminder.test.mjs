@@ -9,7 +9,7 @@
 //             files beside the plan that are no spec file, changed after the third: the line with 6
 //   B5        the one transcript growing from 5 to 15 messages, the hook run at the 11 sizes in a row: the line at 5, 10 and 15 and at no size between
 //   B6a-B6g   the blank plan; no plan; a lead's payload; no transcript_path; a transcript_path whose file is not there; plan-file.mjs given
-//             the payload with no `harness` key: today's output; and the control, the same transcript and a filled plan: the line
+//             the payload as Claude Code sends it (session id with no `session-` in front): today's output; and the control, the same transcript and a filled plan: the line
 //   B9        the line at 5, then PLAN.md changed, then 5 more messages: none at the 4 messages after the change, the line at the fifth
 //   B10a-B10d the reader with `--human`: a message another session sent (`rowSource` `recorded`) is not printed and the typed ones around it are;
 //             without `--human` the output is as before; a line with another `rowSource` is still printed
@@ -22,7 +22,7 @@
 // How a case runs the code:
 //   - hook A's decision (what `plan-file.mjs` prints) is `planFileAnswer` of plan-lib.mjs, which `plan-file.mjs` runs on the payload. The cases
 //     that check what hook A prints call it in this process (outputOf), with the payload as cc-hook.mjs's `translate` gives it to the script (the
-//     session id as `session-<id>`, and `harness`): in a worker thread of the case, which has the case's environment (`env` of the worker) and
+//     session id as `session-<id>`): in a worker thread of the case, which has the case's environment (`env` of the worker) and
 //     so changes no environment of this process. plan-lib.mjs starts the reader `dump-transcript.cjs --human` with spawnSync inside the call, which
 //     holds its thread; the cases have a thread each, so their readers run at the same time. The cases that check how the script is started keep
 //     the process: B1a, B6c, B6g through `cc-hook.mjs plan-file.mjs`, B6f `plan-file.mjs` alone;
@@ -91,7 +91,7 @@ function mkCase() {
 function envOf(c) {
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
-    if (/^(CLAUDE|DSH_|AGENT_SWARM_|PLAN_FILE_)/i.test(name)) delete env[name];
+    if (/^(CLAUDE|AGENT_SWARM_|PLAN_FILE_)/i.test(name)) delete env[name];
   }
   return { ...env, CLAUDE_CONFIG_DIR: c.config, CLAUDE_PLUGIN_DATA: c.data, PLAN_FILE_STATE_DIR: c.state, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node', HOME: c.home, USERPROFILE: c.home, TEMP: c.home, TMP: c.home, TMPDIR: c.home };
 }
@@ -232,8 +232,8 @@ async function runHook(c, extra = {}, { direct = false } = {}) {
   assert.equal(r.status, 0, `the hook exited ${r.status}: ${r.stderr}`);
   return { stdout: r.stdout, stderr: r.stderr };
 }
-/** The payload of main as `translate` of cc-hook.mjs hands it to plan-file.mjs: the session id as `session-<id>`, and the key `harness`. */
-const translated = (payload) => ({ ...payload, session_id: `session-${payload.session_id}`, harness: 'claude-code' });
+/** The payload of main as `translate` of cc-hook.mjs hands it to plan-file.mjs: the session id as `session-<id>`. */
+const translated = (payload) => ({ ...payload, session_id: `session-${payload.session_id}` });
 /** The additionalContext of a run: Claude Code's JSON with the one key `hookSpecificOutput` (no key that holds a call or a message back), or null when the run printed no byte. */
 function contextOf(r) {
   if (r.stdout === '') return null;
@@ -424,7 +424,7 @@ test('B6e hook A, main, a filled plan and a transcript_path whose file is not th
   assert.equal(await outputOf(c, { transcript_path: missing }), PLAN_LINE(c));
 });
 
-test('B6f plan-file.mjs started by itself (not by cc-hook.mjs: the payload has no `harness` key), a filled plan and 6 typed messages: the output equals today\'s (F8)', async () => {
+test('B6f plan-file.mjs started by itself (not by cc-hook.mjs: the payload is Claude Code\'s own, the session id with no `session-` in front), a filled plan and 6 typed messages: the output equals today\'s (F8)', async () => {
   const c = mkCase();
   writePlan(c);
   sixMessages(c);

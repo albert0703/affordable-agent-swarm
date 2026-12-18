@@ -1,11 +1,10 @@
-// hook-texts.mjs - the texts of the agent timer for the two harnesses, in one file (the hooks design shared part 1; spec R3, R8).
+// hook-texts.mjs - the texts of the agent timer for Claude Code, in one file (the hooks design shared part 1; spec R3, R8).
 //
-//   MIN, fmtMin(ms), fill(text, vars)   a minute in ms; ms as the minutes a text shows; `<think>`, `<close>`, `<overdue>`,
+//   MIN, fmtMin(ms), fill(text, vars)   a minute in ms; ms as the minutes a text shows; `<think>`, `<close>`,
 //                                       `<parent>`, `<child>`, `<below>`, `<caller>`, `<plan>` and `<specs>` of a text filled from `vars`
 //                                       (a key absent from `vars` leaves its `<key>` as it stands)
-//   DSH           the timer texts a DSH session reads: the texts of cordis/subagent-timer.mjs, word for word
-//   CLAUDE_CODE   the timer texts a Claude Code session reads: no <system-reminder> tag, no name of a DSH tool, no start notice
-//   CC_MOMENTS    the text of the SessionStart row `moments` for main in Claude Code
+//   CLAUDE_CODE   the timer texts a Claude Code session reads: no <system-reminder> tag, no start notice
+//   CC_MOMENTS   the text of the SessionStart row `moments` for main in Claude Code
 //   CC_RELOAD     the text after a compaction of main in Claude Code: it asks main to read its plan (`<plan>`) and the spec files
 //                 beside it (`<specs>`), filled by `fill`
 //   CC_RELOAD_NO_SPEC  the same for a plan with no spec file beside it (`<plan>` alone)
@@ -20,56 +19,11 @@ export const fmtMin = (ms) => {
   const m = ms / MIN;
   return String(Number.isInteger(m) ? m : Math.round(m * 100) / 100);
 };
-export const fill = (text, vars) => text.replace(/<(think|close|overdue|parent|child|below|caller|plan|specs)>/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
-
-// ---- DSH ----------------------------------------------------------------------------------------------------------------
-
-// The four texts of the timer: texts.md, word for word, when no run is open below the child and the parent's own run has had no close
-// message. The sentences CLOSE_BELOW_SENTENCE, BELOW_SENTENCE and CLOSED_SEND_SENTENCE are this file's: texts.md has BELOW_SENTENCE in
-// its earlier order and the other two not at all. `<think>`, `<close>`, `<overdue>` are the run's marks in minutes; `<parent>` and
-// `<child>` are session ids; `<below>` is the ids of the open runs below the child.
-const START_NOTICE_TEXT = `<system-reminder>
-Subagent timer: this run is asked how it stands at <think> minutes and is closed at <close> minutes. Your task stays as it was given.
-</system-reminder>`;
-
-const THINK_TEXT = `<system-reminder>
-Subagent timer: this run has gone <think> minutes and is closed at <close> minutes. Your task stays as it was given. Send your parent (send_message to <parent>) one message that begins with one of these three, then go on working without waiting for an answer:
-TIMER CHECK: finishing - what is left ends before the close.
-TIMER CHECK: splitting - you start agents of your own for what is left, and it then ends before the close.
-TIMER CHECK: propose split - what is done, what is left, and the shares to cut it into; your parent sends the shares you do not keep.
-</system-reminder>`;
-
-// The sentence of the close text that holds `<below>`; it is left out when no run is open below the child.
-const CLOSE_BELOW_SENTENCE = ' Agents of yours still run: <below>. An item one of them still works on is not an item left: put its piece under "the agents of yours that still run", and leave it out of "the items left" and of the shares. Start no agent for what they send you after this message.';
-const CLOSE_TEXT = `<system-reminder>
-Subagent timer: this run has gone <close> minutes and closes now. Start no new item. Leave the file you are in so that it can be read. Then send your parent (send_message to <parent>) the message whose first line begins RETURN timeout: the items done, with their files; the items left; the shares the rest is cut into; the agents of yours that still run, with their pieces.${CLOSE_BELOW_SENTENCE} Then end your turn. What is left comes back as smaller pieces.
-</system-reminder>`;
-
-// The call sentence of the overdue text. With open runs below the child, BELOW_SENTENCE (which holds `<below>`) takes its place.
-const CALL_SENTENCE = ' Call interrupt_agent for <child>.';
-const BELOW_SENTENCE = ' Agents below it still run: <below>. <child> stays open while one of them runs, and interrupt_agent for <child> does not stop them: call interrupt_agent for the agents below it first. While <child> is idle, interrupt_agent for it stops nothing, and the stop notices of those agents start a turn of it. When list_agents shows <child> running, call interrupt_agent for <child>.';
-// The send sentence of the overdue text. When the timer's close message already went to the parent's own run, CLOSED_SEND_SENTENCE takes its place.
-const SEND_SENTENCE = ' and send them at your next subagent call.';
-const CLOSED_SEND_SENTENCE = ' and send them to your parent in a message that begins RETURN. The timer closed your own run: start no agent for them.';
-const OVERDUE_TEXT = `<system-reminder>
-Subagent timer: your agent <child> has run <overdue> minutes and its run has not ended.${CALL_SENTENCE} Then cut what <child> had left into two or more pieces, from its file and the end of its log,${SEND_SENTENCE}
-</system-reminder>`;
-
-export const DSH = Object.freeze({
-  START_NOTICE_TEXT,
-  THINK_TEXT,
-  CLOSE_BELOW_SENTENCE,
-  CLOSE_TEXT,
-  CALL_SENTENCE,
-  BELOW_SENTENCE,
-  SEND_SENTENCE,
-  CLOSED_SEND_SENTENCE,
-  OVERDUE_TEXT,
-});
+export const fill = (text, vars) => text.replace(/<(think|close|parent|child|below|caller|plan|specs)>/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 
 // ---- Claude Code --------------------------------------------------------------------------------------------------------
 
-// A sentence that two texts of this object hold: DSH's sentence word for word, written out here.
+// A sentence that two texts of this object hold, written out here.
 const CC_CLOSE_BELOW_SENTENCE = ' Agents of yours still run: <below>. An item one of them still works on is not an item left: put its piece under "the agents of yours that still run", and leave it out of "the items left" and of the shares. Start no agent for what they send you after this message.';
 
 export const CLAUDE_CODE = Object.freeze({

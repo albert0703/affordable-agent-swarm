@@ -1,16 +1,19 @@
-// settings.mjs - the one reader of a user's settings: the model and the effort of each of the seven agent types and the
-// marks of the timer, two for Claude Code and three for DSH (spec R18, M25; the settings design sections (1) to (3)). The
-// hook scripts, the doctor, the dispatch guard and the DSH timer import it; a user or a session runs it as a command.
+// settings.mjs - the one reader of a user's settings: the model and the effort of each of the seven agent types and the two
+// marks of the timer, check_minutes and close_minutes (spec R18, M25; the settings design sections (1) to (3)). The hook scripts and
+// the doctor import it; a user or a session runs it as a command.
 //
 //   import { KEYS, DEFAULTS, readSettings } from './settings.mjs';
-//   readSettings({ harness, env = process.env, settingsFile })
+//   readSettings({ env = process.env, settingsFile })
 //     -> { types: { <type>: { model, provider, effort, modelSet, effortSet } },
-//          marks: { thinkMs, closeMs }, marksSet: { thinkMs, closeMs }, both with overdueMs for DSH,
+//          marks: { thinkMs, closeMs }, marksSet: { thinkMs, closeMs },
 //          problems: [{ key, line }], pluginId }
-//   node settings.mjs --print cc|dsh      prints the values in force, one line each, then one `problem:` line per problem;
+//   node settings.mjs --print cc          prints the values in force, one line each, then one `problem:` line per problem;
 //                                         exit code 1 when there is a problem, else 0
 //
-// harness 'cc' (Claude Code):
+// readSettings reads no `harness` option: a call that passes `harness: 'cc'` and a call that passes none give the same result.
+// `provider` of a type is always undefined (Claude Code has no provider); the field stays in the result as it was.
+//
+// Where the values come from:
 //   - no settingsFile (a hook): the values are env's CLAUDE_PLUGIN_OPTION_<KEY>. No file is opened unless the values hold a
 //     problem; then the user's settings.json ($CLAUDE_CONFIG_DIR, else ~/.claude) is read once, for pluginId (the fix line).
 //   - settingsFile (the doctor, --print cc): env's options are not read; the install is the key `agent-swarm@...` that
@@ -19,9 +22,6 @@
 //     JSON (also one saved as UTF-16) or is no JSON object gives one problem and no values; one that is not there gives none.
 //   - overdue_minutes is no key: the timer of Claude Code has no overdue mark. The six overdue texts seen in real work named an agent
 //     that had finished or was at normal work. With it gone, an agent that works on past its close text is reported to no one.
-// harness 'dsh': the values are the keys of a JSON file, AGENT_SWARM_SETTINGS or else ~/.agent-swarm/settings.json
-//   (settingsFile, when given, in place of both); no file gives the defaults. `provider` is the part before the `/` of a
-//   `<provider>/<model>` value and `model` the part after it.
 //
 // A problem `line` is `<what>. Fix: <fix>`; a caller puts its own prefix before it (the settings design section (3)). A key
 // with a problem keeps its default and a problem on a mark gives the default marks. Importing this file prints no
@@ -35,23 +35,21 @@ import { fileURLToPath } from 'node:url';
 const TYPES = ['designer', 'lead', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
 const MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const DSH_EFFORTS = [...EFFORTS, 'none']; // the words `<type>_effort` takes in DSH
-const MARKS = [['check_minutes', 'thinkMs'], ['close_minutes', 'closeMs'], ['overdue_minutes', 'overdueMs']];
+const MARKS = [['check_minutes', 'thinkMs'], ['close_minutes', 'closeMs']];
 const MIN = 60_000;
-const DSH_MAX_MS = 2_147_483_647; // the longest timer DSH holds (cordis/subagent-timer.mjs, MAX_TIMEOUT_MS)
 const OPTION_PREFIX = 'CLAUDE_PLUGIN_OPTION_';
 const PLUGIN_NAME = 'agent-swarm';
 
 const base = (type) => type.replace('-', '_'); // the key part of a type: test-writer -> test_writer
 
-/** The 17 keys of DSH: the seven models, the seven efforts (types in the order of TYPES), then the three marks. Claude Code has no overdue_minutes: keysOf. */
+/** The 16 keys: the seven models, the seven efforts (types in the order of TYPES), then the two marks. */
 export const KEYS = Object.freeze([
   ...TYPES.map((t) => `${base(t)}_model`),
   ...TYPES.map((t) => `${base(t)}_effort`),
   ...MARKS.map(([key]) => key),
 ]);
 
-/** The default of each key. A mark is minutes; designer_model `inherit` is main's model (Claude Code) or the session's (DSH). */
+/** The default of each key. A mark is minutes; designer_model `inherit` is main's model. */
 export const DEFAULTS = Object.freeze({
   designer_model: 'inherit',
   lead_model: 'opus',
@@ -69,13 +67,9 @@ export const DEFAULTS = Object.freeze({
   helper_effort: 'xhigh',
   check_minutes: 30,
   close_minutes: 60,
-  overdue_minutes: 70,
 });
 
-const marksOf = (harness) => (harness === 'dsh' ? MARKS : MARKS.filter(([key]) => key !== 'overdue_minutes'));
-const keysOf = (harness) => (harness === 'dsh' ? KEYS : KEYS.filter((key) => key !== 'overdue_minutes'));
-const defaultsText = (harness) => `${marksOf(harness).map(([key]) => `${key.replace('_minutes', '')} ${DEFAULTS[key]}`).join(', ')} minutes`;
-const DSH_FILE_TEXT = '%USERPROFILE%\\.agent-swarm\\settings.json';
+const defaultsText = () => `${MARKS.map(([key]) => `${key.replace('_minutes', '')} ${DEFAULTS[key]}`).join(', ')} minutes`;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isUnset = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -83,15 +77,11 @@ const shown = (v) => JSON.stringify(v);
 const oneLine = (text) => String(text).replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim(); // a line break or a control character (NUL) becomes a space
 const wordList = (items) => `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
 const homeOf = (env) => env.USERPROFILE || env.HOME || homedir();
-const dshFilePath = (env) => (env.AGENT_SWARM_SETTINGS ? env.AGENT_SWARM_SETTINGS : join(homeOf(env), '.agent-swarm', 'settings.json'));
 export const ccFilePath = (env) => join(env.CLAUDE_CONFIG_DIR ? env.CLAUDE_CONFIG_DIR : join(homeOf(env), '.claude'), 'settings.json');
-/** The DSH file as a fix line names it: the path given, else `%USERPROFILE%\...` when USERPROFILE is set, else the file the reader used under HOME or the system's home folder. */
-export const dshWhere = (settingsFile, env) => settingsFile || env.AGENT_SWARM_SETTINGS || (env.USERPROFILE ? DSH_FILE_TEXT : dshFilePath(env));
 
 const ccFix = (id) => (id
   ? `claude plugin configure ${id} --values-stdin, or /plugin configure ${PLUGIN_NAME}; see TUNING.md`
   : `/plugin configure ${PLUGIN_NAME}; see TUNING.md`);
-const dshFix = (where) => `edit ${where}; see TUNING.md`;
 
 // ---- files ------------------------------------------------------------------------------------------------------------
 
@@ -124,14 +114,11 @@ function readJsonFile(path) {
   }
 }
 
-/**
- * The problem of a settings file that is there and cannot be used. `cause` follows the path, `tail` follows the cause (DSH: ", so the
- * defaults act"), `where` is the path as the fix line names it; a UTF-16 file's fix is to save it as UTF-8.
- */
-const fileProblem = (path, cause, tail, where, utf16) => ({
+/** The problem of a settings file that is there and cannot be used. `cause` follows the path; a UTF-16 file's fix is to save it as UTF-8. */
+const fileProblem = (path, cause, utf16) => ({
   key: 'settings.json',
-  what: `${path} ${cause}${tail}`,
-  fix: utf16 ? `save ${where} as UTF-8; see TUNING.md` : `edit ${where}; see TUNING.md`,
+  what: `${path} ${cause}`,
+  fix: utf16 ? `save ${path} as UTF-8; see TUNING.md` : `edit ${path}; see TUNING.md`,
 });
 
 /** The install in a user's settings.json (the settings design (1)): { id }, { two: [ids] } or {} for no id. */
@@ -148,34 +135,20 @@ function findInstall(json) {
 
 // ---- the checks of a value --------------------------------------------------------------------------------------------
 
-/** A model value: { model, provider } when it is good, else { what } (the settings design (2) checks, (3) rows). */
-function checkModel(key, value, harness) {
-  const typeBase = key.slice(0, -'_model'.length);
+/** A model value: { model } when it is good, else { what } (the settings design (2) checks, (3) rows). */
+function checkModel(key, value) {
   if (typeof value === 'string') {
-    const text = value.trim();
-    const alias = text.toLowerCase();
-    if (MODELS.includes(alias)) return { model: alias, provider: undefined };
-    if (harness === 'dsh') {
-      // `<model>:<effort>`: the part after the last colon, trimmed and lower-cased, is one of the words `<type>_effort` takes in DSH; the
-      // two parts are written as typed. Any other text after a colon (`foo:bar`, `sonnet:`) gets the model-list line below.
-      const colon = text.lastIndexOf(':');
-      if (colon > 0 && DSH_EFFORTS.includes(text.slice(colon + 1).trim().toLowerCase())) {
-        return { what: `${key} = ${shown(value)} holds an effort: put ${text.slice(0, colon)} in ${key} and ${text.slice(colon + 1)} in ${typeBase}_effort` };
-      }
-      const named = /^([^/:\s]+)\/([^:\s]+)$/.exec(text);
-      if (named) return { model: named[2], provider: named[1] };
-    }
+    const alias = value.trim().toLowerCase();
+    if (MODELS.includes(alias)) return { model: alias };
   }
-  const tail = harness === 'dsh' ? ', or a <provider>/<model> that list_subagent_models prints' : '';
-  return { what: `${key} = ${shown(value)} is not ${wordList(MODELS)}${tail}` };
+  return { what: `${key} = ${shown(value)} is not ${wordList(MODELS)}` };
 }
 
-/** An effort value: { effort } when it is good, else { what }. `none` is a DSH value; in Claude Code it is a problem. */
-function checkEffort(key, value, harness) {
-  const list = harness === 'dsh' ? DSH_EFFORTS : EFFORTS;
+/** An effort value: { effort } when it is good, else { what }. */
+function checkEffort(key, value) {
   const alias = typeof value === 'string' ? value.trim().toLowerCase() : undefined;
-  if (alias !== undefined && list.includes(alias)) return { effort: alias };
-  return { what: `${key} = ${shown(value)} is not ${wordList(list)}` };
+  if (alias !== undefined && EFFORTS.includes(alias)) return { effort: alias };
+  return { what: `${key} = ${shown(value)} is not ${wordList(EFFORTS)}` };
 }
 
 /**
@@ -194,7 +167,7 @@ function toMinutes(value) {
  * The values in force from the given values (key -> value, KEYS only), and the problems found: { types, marks, marksSet, found },
  * a found item is { key, what, fix? }.
  */
-function evaluate(given, harness) {
+function evaluate(given) {
   const found = [];
   const types = {};
   for (const type of TYPES) {
@@ -206,24 +179,23 @@ function evaluate(given, harness) {
   for (const type of TYPES) {
     const key = `${base(type)}_model`;
     if (isUnset(given[key])) continue;
-    const r = checkModel(key, given[key], harness);
+    const r = checkModel(key, given[key]);
     if (r.what) found.push({ key, what: r.what });
-    else Object.assign(types[type], { model: r.model, provider: r.provider, modelSet: true });
+    else Object.assign(types[type], { model: r.model, modelSet: true });
   }
   for (const type of TYPES) {
     const key = `${base(type)}_effort`;
     if (isUnset(given[key])) continue;
-    const r = checkEffort(key, given[key], harness);
+    const r = checkEffort(key, given[key]);
     if (r.what) found.push({ key, what: r.what });
     else Object.assign(types[type], { effort: r.effort, effortSet: true });
   }
 
-  const MINE = marksOf(harness);
-  const usesDefaults = `so the timer uses ${defaultsText(harness)}`;
+  const usesDefaults = `so the timer uses ${defaultsText()}`;
   const minutes = {};
   const set = {};
   let defaultsAct = false;
-  for (const [key, mark] of MINE) {
+  for (const [key, mark] of MARKS) {
     minutes[mark] = DEFAULTS[key];
     set[mark] = false;
     if (isUnset(given[key])) continue;
@@ -238,20 +210,13 @@ function evaluate(given, harness) {
     }
   }
   const ms = (mark) => Math.round(minutes[mark] * MIN);
-  if (!defaultsAct && MINE.some(([, mark], i) => i > 0 && ms(MINE[i - 1][1]) >= ms(mark))) {
+  if (!defaultsAct && MARKS.some(([, mark], i) => i > 0 && ms(MARKS[i - 1][1]) >= ms(mark))) {
     defaultsAct = true;
-    const shownMarks = MINE.map(([key, mark]) => `${key} ${minutes[mark]}`);
+    const shownMarks = MARKS.map(([key, mark]) => `${key} ${minutes[mark]}`);
     found.push({ key: 'check_minutes', what: `${shownMarks.slice(0, -1).join(', ')} and ${shownMarks.at(-1)} do not increase, ${usesDefaults}` });
   }
-  if (set.overdueMs && ms('overdueMs') > DSH_MAX_MS) { // a set and valid overdue_minutes, against the longest wait the DSH timer can hold
-    defaultsAct = true;
-    found.push({
-      key: 'overdue_minutes',
-      what: `overdue_minutes = ${minutes.overdueMs} is past ${Math.floor(DSH_MAX_MS / MIN)}, the most the DSH timer holds (${DSH_MAX_MS} ms), ${usesDefaults}`,
-    });
-  }
-  if (defaultsAct) for (const [key, mark] of MINE) { minutes[mark] = DEFAULTS[key]; set[mark] = false; }
-  const marks = Object.fromEntries(MINE.map(([, mark]) => [mark, ms(mark)]));
+  if (defaultsAct) for (const [key, mark] of MARKS) { minutes[mark] = DEFAULTS[key]; set[mark] = false; }
+  const marks = Object.fromEntries(MARKS.map(([, mark]) => [mark, ms(mark)]));
   return { types, marks, marksSet: set, found };
 }
 
@@ -259,12 +224,12 @@ function evaluate(given, harness) {
 
 const unknownKey = (key) => ({ key, what: `${key} is no key of ${PLUGIN_NAME}`, fix: 'remove it, or use a key of TUNING.md' });
 
-/** The given values (keys of the harness) and the unknown keys of an object of options. */
-function sortKeys(options, harness) {
+/** The given values (KEYS) and the unknown keys of an object of options. */
+function sortKeys(options) {
   const given = {};
   const unknown = [];
   for (const [key, value] of Object.entries(options)) {
-    if (keysOf(harness).includes(key)) given[key] = value;
+    if (KEYS.includes(key)) given[key] = value;
     else unknown.push(unknownKey(key));
   }
   return { given, unknown: unknown.sort((a, b) => (a.key < b.key ? -1 : 1)) };
@@ -272,13 +237,12 @@ function sortKeys(options, harness) {
 
 /**
  * readSettings and the facts the print needs: { settings, path, state, installs }.
- * state is set where a later line reads it: cc 'hook' (env alone; the file is read for the id when there is a problem),
+ * state is set where a later line reads it: 'hook' (env alone; the file is read for the id when there is a problem),
  * 'values' (one install, its values read), 'two' (two or more enabled installs, `installs` of them, no values read) and
- * 'bad' (the settings file is there and is not JSON, or no JSON object); dsh 'missing' (no file). Every other case leaves it
- * undefined, and the print's first line is then the plain one.
+ * 'bad' (the settings file is there and is not JSON, or no JSON object). Every other case leaves it undefined, and the
+ * print's first line is then the plain one.
  */
-function load({ harness, env = process.env, settingsFile } = {}) {
-  if (harness !== 'cc' && harness !== 'dsh') throw new TypeError(`settings.mjs: harness is 'cc' or 'dsh', not ${shown(harness)}`);
+function load({ env = process.env, settingsFile } = {}) {
   let given = {};
   let extra = [];
   let pluginId;
@@ -287,25 +251,17 @@ function load({ harness, env = process.env, settingsFile } = {}) {
   let installs = 0;
   const early = []; // problems of the file or the install, which come before the problems of a value
 
-  if (harness === 'dsh') {
-    path = settingsFile || dshFilePath(env);
-    const read = readJsonFile(path);
-    const where = dshWhere(settingsFile, env);
-    if ('missing' in read) state = 'missing';
-    else if ('error' in read) early.push(fileProblem(path, read.error, ', so the defaults act', where, read.utf16));
-    else if (!isObject(read.json)) early.push(fileProblem(path, 'is not a JSON object', ', so the defaults act', where));
-    else ({ given, unknown: extra } = sortKeys(read.json, harness));
-  } else if (settingsFile !== undefined) {
+  if (settingsFile !== undefined) {
     path = settingsFile;
     const read = readJsonFile(path);
     let install = {};
     // A file that is there and is not JSON, or no JSON object, gives no id and no value, and one problem (a file not there gives none).
     if ('error' in read) {
       state = 'bad';
-      early.push(fileProblem(path, read.error, '', path, read.utf16));
+      early.push(fileProblem(path, read.error, read.utf16));
     } else if ('json' in read && !isObject(read.json)) {
       state = 'bad';
-      early.push(fileProblem(path, 'is not a JSON object', '', path));
+      early.push(fileProblem(path, 'is not a JSON object'));
     } else if ('json' in read) install = findInstall(read.json);
     if (install.two) {
       state = 'two';
@@ -320,27 +276,27 @@ function load({ harness, env = process.env, settingsFile } = {}) {
       state = 'values';
       pluginId = install.id;
       const options = isObject(read.json.pluginConfigs) && isObject(read.json.pluginConfigs[install.id]) ? read.json.pluginConfigs[install.id].options : undefined;
-      if (isObject(options)) ({ given, unknown: extra } = sortKeys(options, harness));
+      if (isObject(options)) ({ given, unknown: extra } = sortKeys(options));
     }
   } else {
     state = 'hook';
     for (const [name, value] of Object.entries(env)) {
       if (!name.startsWith(OPTION_PREFIX) || name.length === OPTION_PREFIX.length) continue;
       const key = name.slice(OPTION_PREFIX.length).toLowerCase();
-      if (keysOf(harness).includes(key)) given[key] = value;
+      if (KEYS.includes(key)) given[key] = value;
       else extra.push(unknownKey(key));
     }
     extra.sort((a, b) => (a.key < b.key ? -1 : 1));
   }
 
-  const { types, marks, marksSet, found } = evaluate(given, harness);
+  const { types, marks, marksSet, found } = evaluate(given);
   const items = [...early, ...found, ...extra];
   if (state === 'hook' && items.length) {
     const read = readJsonFile(ccFilePath(env)); // a hook reads the file for the id of the fix line, and for no value
     const install = 'json' in read ? findInstall(read.json) : {};
     pluginId = install.id;
   }
-  const usual = harness === 'dsh' ? dshFix(dshWhere(settingsFile, env)) : ccFix(pluginId);
+  const usual = ccFix(pluginId);
   const problems = items.map((item) => ({ key: item.key, line: `${item.what}. Fix: ${item.fix ?? usual}` }));
   return { settings: { types, marks, marksSet, problems, pluginId }, path, state, installs };
 }
@@ -352,44 +308,37 @@ export function readSettings(options) {
 
 // ---- the command ------------------------------------------------------------------------------------------------------
 
-const USAGE = 'usage: node settings.mjs --print cc|dsh';
+const USAGE = 'usage: node settings.mjs --print cc';
 
-export function printLines(harness) {
+export function printLines() {
   const env = process.env;
-  const { settings, path, state, installs } = harness === 'cc'
-    ? load({ harness, env, settingsFile: ccFilePath(env) })
-    : load({ harness, env });
+  const { settings, path, state, installs } = load({ env, settingsFile: ccFilePath(env) });
   const lines = [];
-  if (harness === 'cc') {
-    if (state === 'values') lines.push(`agent-swarm settings of ${settings.pluginId} in ${path} (a --settings file and managed settings are not read)`);
-    else if (state === 'two') lines.push(`agent-swarm settings: ${installs === 2 ? 'two' : installs} installs enabled in ${path}; the defaults are shown`);
-    else if (state === 'bad') lines.push(`agent-swarm settings: ${path} cannot be used; the defaults are shown`);
-    else lines.push(`agent-swarm settings: no enabled install in ${path}; the defaults are shown`);
-  } else if (state === 'missing') lines.push(`agent-swarm settings: no file at ${path}; the defaults are shown`);
-  else lines.push(`agent-swarm settings in ${path}`);
+  if (state === 'values') lines.push(`agent-swarm settings of ${settings.pluginId} in ${path} (a --settings file and managed settings are not read)`);
+  else if (state === 'two') lines.push(`agent-swarm settings: ${installs === 2 ? 'two' : installs} installs enabled in ${path}; the defaults are shown`);
+  else if (state === 'bad') lines.push(`agent-swarm settings: ${path} cannot be used; the defaults are shown`);
+  else lines.push(`agent-swarm settings: no enabled install in ${path}; the defaults are shown`);
 
   for (const type of TYPES) {
     const t = settings.types[type];
-    let model = t.provider ? `${t.provider}/${t.model}` : t.model;
-    if (!t.modelSet && t.model === 'inherit') model = harness === 'cc' ? "main's model" : "the session's model";
-    const effort = t.effort === 'none' ? 'none (set; no reasoning_effort)' : `${t.effort} (${t.effortSet ? 'set' : 'default'})`;
-    lines.push(`${type}: model ${model} (${t.modelSet ? 'set' : 'default'}), effort ${effort}`);
+    const model = !t.modelSet && t.model === 'inherit' ? "main's model" : t.model;
+    lines.push(`${type}: model ${model} (${t.modelSet ? 'set' : 'default'}), effort ${t.effort} (${t.effortSet ? 'set' : 'default'})`);
   }
   const m = settings.marks;
   const s = settings.marksSet;
   const kind = (mark) => (s[mark] ? 'set' : 'default');
-  lines.push(`marks: ${marksOf(harness).map(([key, mark]) => `${key.replace('_minutes', '')} ${m[mark] / MIN} (${kind(mark)})`).join(', ')} minutes`);
+  lines.push(`marks: ${MARKS.map(([key, mark]) => `${key.replace('_minutes', '')} ${m[mark] / MIN} (${kind(mark)})`).join(', ')} minutes`);
   for (const p of settings.problems) lines.push(`problem: ${p.line}`);
   return { lines, failed: settings.problems.length > 0 };
 }
 
 function main(args) {
-  if (args.length !== 2 || args[0] !== '--print' || (args[1] !== 'cc' && args[1] !== 'dsh')) {
+  if (args.length !== 2 || args[0] !== '--print' || args[1] !== 'cc') {
     process.stderr.write(`settings.mjs: ${args.length ? `cannot use ${args.join(' ')}; ` : ''}${USAGE}\n`);
     process.exitCode = 1;
     return;
   }
-  const { lines, failed } = printLines(args[1]);
+  const { lines, failed } = printLines();
   process.stdout.write(`${lines.join('\n')}\n`);
   process.exitCode = failed ? 1 : 0;
 }

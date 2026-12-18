@@ -44,7 +44,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dshHits } from './dsh-names.mjs';
+import { foreignHits } from './foreign-names.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TIMER = process.env.CC_TIMER_MJS ? resolve(process.env.CC_TIMER_MJS) : join(HERE, '..', 'cc-timer.mjs');
@@ -99,7 +99,7 @@ const stoppedText = (child, parent) => fillT(STOPPED_TEXT, { child, parent });
 const stopSendText = (parent) => fillT(STOP_SEND_TEXT, { parent });
 const ctx = (event, ...texts) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: texts.join('\n\n') } });
 
-// Every text a function gives holds no DSH name (row HB, last case): `dshHits` gives [] on it.
+// Every text a function gives holds no foreign name (row HB, last case): `foreignHits` gives [] on it.
 function textsOf(ans) {
   if (!ans || typeof ans !== 'object') return [];
   const out = [];
@@ -109,12 +109,12 @@ function textsOf(ans) {
   if (typeof c === 'string') out.push(c);
   return out;
 }
-function dshClean(ans) {
-  for (const text of textsOf(ans)) assert.deepEqual(dshHits(text), [], 'a text for a Claude Code agent names a DSH name');
+function foreignClean(ans) {
+  for (const text of textsOf(ans)) assert.deepEqual(foreignHits(text), [], 'a text for a Claude Code agent names a foreign name');
 }
 function eq(actual, expected, label) {
   assert.deepEqual(actual, expected, label);
-  dshClean(actual);
+  foreignClean(actual);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -570,7 +570,7 @@ test('[C16] the waiting case (round 3): a reviewer of a1 sends a1 a message that
     decision: 'block',
     reason: "Agent timer: your final text reaches main, not your caller a1. Your work is done: send a1 your RETURN with SendMessage, then end your turn. You wait for a1's answer to a message you sent: end your turn again.",
   });
-  dshClean(answer);
+  foreignClean(answer);
   const files = ['a1.json', 'r1.json', 'r1.parent'];
   assert.deepEqual(w.files(), files, 'no claim and no mark: no file other than those of shared part 2');
   assert.equal(stopRecord(stopP('r1', 'Still waiting.', { stop_hook_active: true }), w.env), null);
@@ -784,7 +784,7 @@ test('[C28] no session folder: timerAnswer gives null for a call of main and of 
 const NOT_OBJECTS = [null, undefined, 'a string', 42, true, []];
 const BAD_IDS = ['', 'a\\b', 'a/b', '../x', 'a b', 'a:b', 'x\n', 7, null, ['a'], {}];
 
-test('[C40] no CLAUDE_PLUGIN_DATA in env (absent, empty, a DSH payload): the four functions give their no-text answers and the process writes no file in its working folder or its home', async () => {
+test('[C40] no CLAUDE_PLUGIN_DATA in env (absent, empty, a payload of an event no Claude Code event has): the four functions give their no-text answers and the process writes no file in its working folder or its home', async () => {
   const dir = fs.mkdtempSync(join(os.tmpdir(), 'cc-timer-nodata-'));
   roots.push(dir);
   const cwd = join(dir, 'cwd');
@@ -795,10 +795,10 @@ test('[C40] no CLAUDE_PLUGIN_DATA in env (absent, empty, a DSH payload): the fou
     const m = await import(process.argv[1]);
     const out = [];
     const envs = [{}, { CLAUDE_PLUGIN_DATA: '' }, { HOME: process.cwd() }];
-    const dsh = { hook_event_name: 'subagent/start', session_id: 'session-1', agent_id: 'child-1', agent_type: 'worker' };
+    const odd = { hook_event_name: 'subagent/start', session_id: 'session-1', agent_id: 'child-1', agent_type: 'worker' };
     const cc = { hook_event_name: 'SubagentStart', session_id: '${SID}', agent_id: '${KID}', agent_type: '${TYPE('reviewer')}' };
     for (const env of envs) {
-      for (const p of [cc, dsh]) {
+      for (const p of [cc, odd]) {
         out.push(m.startRecord(p, env, ${T0}));
         out.push(m.timerAnswer({ ...p, hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: {}, tool_response: {} }, env, ${T0 + 10 * LATE}, ${JSON.stringify(MARKS)}));
         out.push(m.stopRecord({ ...p, hook_event_name: 'SubagentStop', last_assistant_message: 'RETURN x', stop_hook_active: false }, env));

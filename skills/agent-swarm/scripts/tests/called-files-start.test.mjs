@@ -2,22 +2,19 @@
 // «M18: the SubagentStart text», «M6: the compaction row» and «Shared part 4», and by the text design (terms T7, T15, T18, T21).
 // A called agent in Claude Code is told, at its SubagentStart and again at its own compaction (SessionStart with an agent_id), who it
 // is, its note file, its plan when it is a lead or a designer, and his last 10 messages (lines 1 to 4 of M18). The two events give this
-// text with or without a `harness` field in the payload (DSH sends neither of them to this script); `harness: 'claude-code'` is what
-// `translate` of cc-hook.mjs adds, and the payloads here carry it. UserPromptSubmit, Compacted and --print are DSH's, as before: a
-// UserPromptSubmit payload with `harness: 'claude-code'` gets no byte (the caller's ruling on row HE's clause for `textFor`).
+// text. The payloads here are the shape `translate` of cc-hook.mjs gives, which has no `harness` field. A UserPromptSubmit payload gets no
+// byte.
 //
 // Names of the tests (the case of row HE's cell they hold):
-//   K  the harness of this file is sound (the reference dump, the DSH-name check finds a name: K0; the check of the filled line: K1)
+//   K  the harness of this file is sound (the reference dump, the foreign-name check finds a name: K0; the check of the filled line: K1)
 //   S  SubagentStart: lines 1 to 4 for the seven types (S1), the agent_type forms and the types outside the seven (S2, S3), the same text
-//      with no `harness` field (S4)
+//      with a `harness` field in the payload, which is not read (S4)
 //   P  a lead's or designer's plan: made in a temp cwd and left as it is on a second call (P1), two agents (P2), a worktree agent (P3)
 //   L  line 3 over 10,000 characters becomes the command (the limit itself L1, a lead L2)
 //   V  the missing or failed values of M18: a (V1, V2), b (V3), c (V4, V5, V6), d (V7), the plan's write fault (V8)
 //   C  SessionStart at an agent's compaction: the seven types (C1), none with no agent_id (C2), a type outside the seven (C3), the plan stands (C4)
-//   T  the texts of called-files.mjs :122, :142, :156 per harness (T122-cc, T122-T156-dsh, T142-dsh, T142-cc). :123 has no case: no input
-//      prints it, and its Claude Code form is M18's line 2 on a write fault (V8)
-//   D  DSH unchanged: UserPromptSubmit with start fields (D3), Compacted (D4), --print (D5)
-//   U  UserPromptSubmit with `harness: 'claude-code'` gives no byte: the seven types (U1), an unknown type and a trial line (U2)
+//   T  the plan of a lead and a designer is made, not given as a command (T122-cc); M18's line 2 on a write fault is V8
+//   U  UserPromptSubmit gives no byte: the seven types (U1), an unknown type and a trial line (U2)
 //   W  the way the cases below reach the hook: the stdin form and the --batch form print the same (W1)
 //   Z  no file is written outside the temp folders (Z1)
 //   Row HG (the hooks design, «After the six pieces», part "The timer's minutes in the start texts"): M18's text ends with the filled
@@ -26,19 +23,19 @@
 //   it as its last line (`assertStart`, and the whole texts of L1, L2, V4, V5, V6, V8). The marks come from the options of the hook's
 //   environment (the defaults of the reader, `DEFAULTS` of ../settings.mjs, when none is set; no mark is a figure of this file's own):
 //   G  the filled line for the seven types and both events, for the defaults, 10 and 20, a fraction and a problem value (G1), with no
-//      transcript_path (G2), with a reader or a texts module that cannot be loaded (G3), no line in DSH's texts (G4)
+//      transcript_path (G2), with a reader or a texts module that cannot be loaded (G3)
 //   L3 the 10,000-character rule counts the filled line of the minutes the user set
 //   The spec does not say whether a blank line stands between line 4 and the filled line (:737: "its last line"): the cases take either.
-// A Claude Code case holds what the spec writes out (M18's lines word for word), `dshHits` giving [] (spec R8), and what each of
-// the four lines is for; it holds no wording of its own where part 1 gives none. A DSH case holds the text of `main` word for word.
-// Every run has a HOME, a DSH_HOME, a copy of the skill and a working folder of the test's own, in a temp folder.
+// A Claude Code case holds what the spec writes out (M18's lines word for word), `foreignHits` giving [] (spec R8), and what each of
+// the four lines is for; it holds no wording of its own where part 1 gives none.
+// Every run has a HOME, a copy of the hook's scripts and a working folder of the test's own, in a temp folder.
 // How the cases reach the hook: called-files.mjs exports no function (it runs at import), so it runs unmodified as the main module of a
 // worker thread (no node start). A case that checks what the hook decides sends its payload to a worker started with `--batch` (one JSON
-// payload per stdin line, one line out per payload, the same `render` as the stdin form): one worker answers many cases. A case of the CLI
-// (`--print`) and the reader's output run the script as a worker of its own. The cases run at the same time (the suite below). A worker has
+// payload per stdin line, one line out per payload, the same `render` as the stdin form): one worker answers many cases. The reader's output
+// runs dump-transcript.cjs as a worker of its own. The cases run at the same time (the suite below). A worker has
 // the environment of the case in process.env, but os.homedir() in it is the real one, so the state folder of the plan is set by
-// PLAN_FILE_STATE_DIR (envOf), and every copy of the skill here holds its SKILL.md above its scripts, which the hook takes before any home.
-// W1 shows that the stdin form (a process) prints what the --batch form prints; W2 that a worker and a process print the same.
+// PLAN_FILE_STATE_DIR (envOf).
+// W1 shows that the stdin form (a process) prints what the --batch form (a worker) prints.
 // Run: node --test scripts/tests/called-files-start.test.mjs
 // CALLED_FILES_HOOK=<path> runs the same cases against another copy of the hook (the files beside it are copied with it).
 import { test, describe, after } from 'node:test';
@@ -49,7 +46,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dshHits } from './dsh-names.mjs';
+import { foreignHits } from './foreign-names.mjs';
 import { DEFAULTS } from '../settings.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -84,22 +81,20 @@ const folder = (...parts) => { const dir = join(root, ...parts); mkdirSync(dir, 
 let counter = 0;
 const work = () => folder(`work-${++counter}`);
 const HOME = folder('home');
-const DSH_EMPTY = folder('dsh-home');
 const STATE_DIR = join(HOME, '.agent-swarm', 'state'); // where the plan's state file goes: the folder plan-lib.mjs takes under HOME (a worker's os.homedir() is the real one)
 const SPAWN_CWD = folder('spawn-cwd'); // the working folder of every process the cases start: no hook writes a file of its own here
 
 /**
- * A copy of the skill's folder: SKILL.md, references\called.md and <type>.md, and every file of the hook's folder in scripts\.
+ * A copy of the hook's scripts folder: every file of the hook's folder in scripts\ of a folder of its own, with SKILL.md and
+ * references\called.md, references\<type>.md beside scripts\, as the plugin lays them out.
  * `replace` { 'settings.mjs': <source> } writes a file of the copy's scripts\ with that source in place of the real one; `remove` [<name>] leaves the file out.
  */
-function makeSkill(name, { noCalled = false, replace = {}, remove = [] } = {}) {
+function makeSkill(name, { replace = {}, remove = [] } = {}) {
   const dir = folder(name);
   const scripts = folder(name, 'scripts');
   writeFileSync(join(dir, 'SKILL.md'), '---\nname: agent-swarm\n---\n');
   mkdirSync(join(dir, 'references'), { recursive: true });
-  for (const file of ['called', ...TYPES]) {
-    if (!(noCalled && file === 'called')) writeFileSync(join(dir, 'references', `${file}.md`), `# ${file}\n`);
-  }
+  for (const file of ['called', ...TYPES]) writeFileSync(join(dir, 'references', `${file}.md`), `# ${file}\n`);
   for (const entry of readdirSync(HOOK_DIR, { withFileTypes: true })) {
     if (entry.isFile() && !remove.includes(entry.name)) copyFileSync(join(HOOK_DIR, entry.name), join(scripts, entry.name));
   }
@@ -108,19 +103,18 @@ function makeSkill(name, { noCalled = false, replace = {}, remove = [] } = {}) {
   return { dir, scripts, script: join(scripts, 'called-files.mjs') };
 }
 const SKILL = makeSkill('skill');
-const SKILL_NO_CALLED = makeSkill('skill-no-called', { noCalled: true });
 
 // ---- calls ----------------------------------------------------------------------------------------------------------
 /**
- * The environment of a run: the PC's own, without HOME, USERPROFILE, DSH_*, CLAUDE_* and AGENT_SWARM* names, with the test's own HOME and DSH_HOME,
+ * The environment of a run: the PC's own, without HOME, USERPROFILE, CLAUDE_* and AGENT_SWARM* names, with the test's own HOME,
  * the state folder of the plan in HOME, and PLAN_FILE_CLOCK=node (the local time of a new plan is node's: no powershell.exe is started to read it).
  */
 function envOf(extra = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(DSH_|CLAUDE_|AGENT_SWARM|HOME$|USERPROFILE$)/i.test(key)) env[key] = value;
+    if (!/^(CLAUDE_|AGENT_SWARM|HOME$|USERPROFILE$)/i.test(key)) env[key] = value;
   }
-  return { ...env, HOME, USERPROFILE: HOME, DSH_HOME: DSH_EMPTY, PLAN_FILE_STATE_DIR: STATE_DIR, PLAN_FILE_CLOCK: 'node', ...extra };
+  return { ...env, HOME, USERPROFILE: HOME, PLAN_FILE_STATE_DIR: STATE_DIR, PLAN_FILE_CLOCK: 'node', ...extra };
 }
 
 // A run (a worker or a process) goes at the same time as others, at most MAX_RUNS of the one-run kind.
@@ -166,17 +160,11 @@ async function viaStdinOf(skill, payload, extraEnv) {
   assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr}`);
   return r.stdout;
 }
-/** The stdout of `--print <args>` of the hook copy `skill`, as a worker. */
-async function printOf(skill, args, extraEnv) {
-  const r = await workerRun(skill.script, ['--print', ...args], { env: envOf(extraEnv) });
-  assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr} ${r.error?.stack ?? ''}`);
-  return r.stdout;
-}
 
 // A --batch worker: one payload per stdin line, the answer of each (the JSON string of what the stdin form prints, '' for nothing) on one stdout line,
 // in the order the lines came. A copy of the hook and an environment have up to MAX_SERVERS of them; a payload goes to an idle one, else to a new one
 // while there are fewer than MAX_SERVERS, else to the one with the fewest payloads waiting. A start text that has a transcript runs the reader of
-// the transcript as a process (called-files.mjs:152) and waits for it, so a few workers answer at the same time.
+// the transcript as a process (`humanMessages` of called-files.mjs) and waits for it, so a few workers answer at the same time.
 const pools = new Map();
 function startServer(script, env) {
   const worker = new Worker(pathToFileURL(script), { argv: ['--batch'], env, stdin: true, stdout: true, stderr: true });
@@ -233,7 +221,6 @@ function context(out, event) {
   return parsed.hookSpecificOutput.additionalContext;
 }
 const startText = async (skill, payload, extraEnv) => context(await hook(skill, payload, extraEnv), payload.hook_event_name);
-const cli = async (skill, args, extraEnv) => (await printOf(skill, args, extraEnv)).replace(/\r?\n$/, '');
 /** A text without the whitespace at its end: the spec writes lines, not what follows the last one. */
 const body = text => text.replace(/\s+$/, '');
 
@@ -254,7 +241,7 @@ const TRANSCRIPT = makeTranscript('twelve', messageTexts(12));
 function payloadOf(event, type, fields = {}) {
   const base = {
     session_id: SESSION_ID, transcript_path: TRANSCRIPT, cwd: work(), agent_id: IDS[type], agent_type: `agent-swarm:agent-swarm-${type}`,
-    hook_event_name: event, harness: 'claude-code',
+    hook_event_name: event,
   };
   if (event === 'SessionStart') base.source = 'compact';
   return { ...base, ...fields };
@@ -328,25 +315,25 @@ async function assertStart(text, { type, id = IDS[type], cwd, skill = SKILL, tra
   const middle = rest.slice(HEADER.length, rest.length - tail.length - 1);
   assert.equal(middle.trim(), (await dumpOf(skill, transcript)).trim(), `${type}: what line 3 holds after its header is not the reader's output`);
 }
-/** A folder's path is not DSH's: it comes out of a text before `dshHits` (a skill folder under `.dsh`, as this checkout lies). */
+/** A folder's path is no part of the text: it comes out of a text before `foreignHits` (a path of this machine may hold a name of the list). */
 const scrubPath = (text, dir) => text.split(dir).join('').split(dir.replaceAll('\\', '/')).join('');
-const assertClean = (text, what) => assert.deepEqual(dshHits(scrubPath(text, root)), [], `${what}: a name of DSH in the text:\n${text}`);
+const assertClean = (text, what) => assert.deepEqual(foreignHits(scrubPath(text, root)), [], `${what}: a foreign name in the text:\n${text}`);
 /** `task(type, event)` for each pair, all at once; the first failure is the one that shows. */
 const eachPair = (types, events, task) => Promise.all(types.flatMap(type => events.map(event => task(type, event))));
 
 describe('called-files.mjs start text', { concurrency: CONCURRENCY }, () => {
 // ---- K: the harness of this file ----------------------------------------------------------------------------------------
-test('K0 the reference dump holds his last 10 messages of 12, oldest first; `dshHits` finds a name in a text that has one, and the path taken out is the only thing the scrub removes', async () => {
+test('K0 the reference dump holds his last 10 messages of 12, oldest first; `foreignHits` finds a name in a text that has one, and the path taken out is the only thing the scrub removes', async () => {
   const dump = await dumpOf(SKILL, TRANSCRIPT);
   assert.ok(!dump.includes('HM01 ') && !dump.includes('HM02 '), 'the first two of 12 messages are left out');
   const at = n => dump.indexOf(`HM${String(n).padStart(2, '0')} `);
   for (let n = 3; n < 12; n += 1) assert.ok(at(n) !== -1 && at(n) < at(n + 1), `HM${n} comes before HM${n + 1}`);
-  assert.notDeepEqual(dshHits('Use send_message to wake the agent.'), []);
-  const under = 'C:\\x\\.dsh\\skills\\agent-swarm';
+  assert.notDeepEqual(foreignHits('Use send_message to wake the agent.'), []);
+  const under = 'C:\\x\\workflow\\skills\\agent-swarm';
   const text = `node "${under}\\scripts\\dump-transcript.cjs" --human`;
-  assert.notDeepEqual(dshHits(text), [], 'control: a skill folder under .dsh is a hit');
-  assert.deepEqual(dshHits(scrubPath(text, under)), [], 'the folder taken out first');
-  assert.notDeepEqual(dshHits(scrubPath('Use send_message to wake the agent.', under)), [], 'a name outside the path stays');
+  assert.notDeepEqual(foreignHits(text), [], 'control: a skill folder under a folder named workflow is a hit');
+  assert.deepEqual(foreignHits(scrubPath(text, under)), [], 'the folder taken out first');
+  assert.notDeepEqual(foreignHits(scrubPath('Use send_message to wake the agent.', under)), [], 'a name outside the path stays');
 });
 
 test('K1 assertStart takes a text that ends with the filled line of the minutes it is given, and refuses one that ends with other minutes, one with a line after the filled line, and one without it (a text made here, no hook run)', async () => {
@@ -365,13 +352,11 @@ test('K1 assertStart takes a text that ends with the filled line of the minutes 
 });
 
 // ---- W: the way the cases reach the hook ------------------------------------------------------------------------------------
-test('W1 the stdin form of the hook (a process) prints what its --batch form (a worker) prints, for a payload of each kind below (a text of each event, a text that makes a plan, a DSH text, no byte); the stdin form exits 0', async () => {
+test('W1 the stdin form of the hook (a process) prints what its --batch form (a worker) prints, for a payload of each kind below (a text of each event, a text that makes a plan, no byte); the stdin form exits 0', async () => {
   const payloads = [
     payloadOf('SubagentStart', 'investigator'),
     payloadOf('SubagentStart', 'lead'),
     payloadOf('SessionStart', 'designer'),
-    upsPayload('reviewer'),
-    { hook_event_name: 'Compacted', prompt: dispatchOf('lead'), cwd: work() },
     payloadOf('SubagentStart', 'lead', { agent_type: 'general-purpose' }),
     { hook_event_name: 'PostToolUse', prompt: dispatchOf('lead'), cwd: work() },
   ];
@@ -379,35 +364,13 @@ test('W1 the stdin form of the hook (a process) prints what its --batch form (a 
   for (const [index, payload] of payloads.entries()) {
     assert.equal(await hook(SKILL, payload), viaStdin[index], `${payload.hook_event_name} ${payload.agent_type ?? payload.prompt}`);
   }
-  for (const index of [0, 1, 2, 3, 4]) assert.notEqual(viaStdin[index], '', `control: payload ${index} gives a text`);
-  for (const index of [5, 6]) assert.equal(viaStdin[index], '', `control: payload ${index} gives no byte`);
-});
-
-test('W2 a worker runs the script as a process does: `--print lead` (a text, exit 0), `--print wizard` (no byte, exit 0) and a copy of the hook without plan-lib.mjs (exit not 0) give the same stdout, stderr and exit code both ways, and the same load error for the third', async () => {
-  const noLib = makeSkill('skill-no-plan-lib', { remove: ['plan-lib.mjs'] });
-  const cases = [['lead', SKILL], ['wizard', SKILL], ['lead', noLib]];
-  for (const [type, skill] of cases) {
-    const asProcess = await spawnRun(skill.script, ['--print', type], { env: envOf() });
-    const asWorker = await workerRun(skill.script, ['--print', type], { env: envOf() });
-    const what = `--print ${type}, ${skill === noLib ? 'no plan-lib.mjs' : 'the copy'}`;
-    assert.equal(asWorker.status, asProcess.status, `${what}: exit code`);
-    assert.equal(asWorker.stdout, asProcess.stdout, `${what}: stdout`);
-    if (skill === noLib) {
-      // the load error: a process prints it on stderr, a worker gives it to its parent (the 'error' event); both name the same code
-      assert.notEqual(asProcess.status, 0, `${what}: exits other than 0`);
-      assert.match(asProcess.stderr, /ERR_MODULE_NOT_FOUND/, `${what}: the process names the missing module`);
-      assert.equal(asWorker.error?.code, 'ERR_MODULE_NOT_FOUND', `${what}: the worker names the missing module`);
-    } else {
-      assert.equal(asWorker.stderr, asProcess.stderr, `${what}: stderr`);
-      assert.equal(asProcess.status, 0, `${what}: exits 0`);
-    }
-  }
-  assert.notEqual((await workerRun(SKILL.script, ['--print', 'lead'], { env: envOf() })).stdout, '', 'control: a text is printed');
+  for (const index of [0, 1, 2]) assert.notEqual(viaStdin[index], '', `control: payload ${index} gives a text`);
+  for (const index of [3, 4]) assert.equal(viaStdin[index], '', `control: payload ${index} gives no byte`);
 });
 
 // ---- S: SubagentStart --------------------------------------------------------------------------------------------------
 for (const type of TYPES) {
-  test(`S1 SubagentStart (Claude Code), ${type}: lines 1 to 4 of M18${PLAN_TYPES.includes(type) ? ', with line 2 (the plan\'s path)' : ', no line 2'}; dshHits gives []`, async () => {
+  test(`S1 SubagentStart (Claude Code), ${type}: lines 1 to 4 of M18${PLAN_TYPES.includes(type) ? ', with line 2 (the plan\'s path)' : ', no line 2'}; foreignHits gives []`, async () => {
     const cwd = work();
     const text = await startText(SKILL, payloadOf('SubagentStart', type, { cwd }));
     await assertStart(text, { type, cwd });
@@ -433,13 +396,13 @@ test('S3 SubagentStart: an agent_type that is none of the seven (another name in
   }
 });
 
-test('S4 SubagentStart and SessionStart (compact) with no `harness` field in the payload give the same text as with `harness: claude-code`, for a lead (a plan) and an investigator (none): the seven types differ only by that (called-files.mjs:190, 192)', async () => {
+test('S4 SubagentStart and SessionStart (compact) with a `harness` field in the payload (cc-hook.mjs writes none) give the same text as without it, for a lead (a plan) and an investigator (none): the field is not read', async () => {
   await eachPair(['lead', 'investigator'], ['SubagentStart', 'SessionStart'], async (type, event) => {
     const cwd = work();
-    const withField = await startText(SKILL, payloadOf(event, type, { cwd }));
-    await assertStart(withField, { type, cwd });
-    const without = await startText(SKILL, payloadOf(event, type, { cwd, harness: undefined }));
-    assert.equal(without, withField, `${event}, ${type}`);
+    const without = await startText(SKILL, payloadOf(event, type, { cwd }));
+    await assertStart(without, { type, cwd });
+    const withField = await startText(SKILL, payloadOf(event, type, { cwd, harness: 'claude-code' }));
+    assert.equal(withField, without, `${event}, ${type}`);
   });
 });
 
@@ -524,7 +487,6 @@ test('L1 the whole text of 10,000 characters (the filled line counted) keeps lin
 });
 
 test('L3 the 10,000-character rule counts the filled line of the minutes the user set (a fraction: three and four characters against the two and two of the defaults): the text of exactly 10,000 characters keeps line 3, one more makes it the command', async () => {
-  assert.ok(65.5 < DEFAULTS.overdue_minutes, 'the fixture: the marks 0.5 < 65.5 stay under the default overdue mark, so the reader takes them');
   await assertLimitRule('investigator', marksLine('0.5', '65.5'), optionsEnv({ check_minutes: '0.5', close_minutes: '65.5' }), 'check_minutes 0.5, close_minutes 65.5', 'l3');
 });
 
@@ -634,7 +596,7 @@ test('V8 the plan cannot be written (the cwd is a file): line 2 is the plan make
 
 // ---- C: SessionStart at an agent's compaction -------------------------------------------------------------------------
 for (const type of TYPES) {
-  test(`C1 SessionStart (compact) with agent_id, ${type}: lines 1 to 4 again, the same text as its SubagentStart; dshHits gives []`, async () => {
+  test(`C1 SessionStart (compact) with agent_id, ${type}: lines 1 to 4 again, the same text as its SubagentStart; foreignHits gives []`, async () => {
     const cwd = work();
     const atStart = await startText(SKILL, payloadOf('SubagentStart', type, { cwd }));
     await assertStart(atStart, { type, cwd });
@@ -676,94 +638,34 @@ test('C4 a lead\'s plan stands at its compaction: the edited plan file is kept, 
   assert.equal(statSync(planFile).mtimeMs, past.getTime());
 });
 
-// ---- T: the lines :122, :142, :156, per harness ----------------------------------------------------------------------------
-// The DSH texts are those `main` prints (runs, with the scratch copy's paths). Claude Code: :122 is M18's line 2, by T15 (the hook
-// makes the plan, the line gives its path); :142 and :156 have no Claude Code text, by the caller's ruling on row HE (in Claude Code a
-// session's type is its `subagent_type`: the agent file gives it `called.md` and the type's file, its start gives it M18's lines).
-const dshPlanStep = skill => `Make your plan, PLAN.md: node "${join(skill.scripts, 'plan-make.mjs')}", run in the folder your dispatch names for it, else in your working folder. The spec of a step is a file SPEC-<id>.md beside it, by the template the plan names.`;
-function dshOrder(skill, type) {
-  const lines = [`agent-swarm: you are ${article(type)} ${type}. Before your first act on the Task, in this order:`];
-  let n = 1;
-  if (PLAN_TYPES.includes(type)) lines.push(`${n++}. ${dshPlanStep(skill)}`);
-  lines.push(`${n++}. Read ${join(skill.dir, 'references', 'called.md')}`, `${n++}. Read ${join(skill.dir, 'references', `${type}.md`)}`);
-  if (type === 'lead') lines.push(`${n}. Load the skill agent-swarm.`);
-  if (type === 'designer') lines.push('Before you call an agent, load the skill agent-swarm.');
-  return lines.join('\n');
-}
-function dshCompacted(skill, type) {
-  const lines = ["agent-swarm: a compaction removed your type's files from your context. Before your next act, in this order:", `1. Read ${join(skill.dir, 'references', 'called.md')}`, `2. Read ${join(skill.dir, 'references', `${type}.md`)}`];
-  if (type === 'lead') lines.push('3. Load the skill agent-swarm.');
-  if (type === 'designer') lines.push('Before you call an agent, load the skill agent-swarm.');
-  return lines.join('\n');
-}
-const dshMissingCalled = (skill, type) => `agent-swarm: you are ${article(type)} ${type}, and the copy of the skill at ${skill.dir} has no ${join('references', 'called.md')}. Tell your caller in a message that does not begin RETURN, and go on with the Task.`;
+// ---- T: the plan of a lead and a designer ------------------------------------------------------------------------------------------
+// :122 is M18's line 2, by T15 (the hook makes the plan, the line gives its path); a session's type is its `subagent_type` (the agent file gives
+// it `called.md` and the type's file, its start gives it M18's lines), so a typed first line of a prompt has no text: the cases of U.
 const dispatchOf = type => `agent-swarm: ${type}\nPiece: 1 of 1 — a test fixture\nTask: do the thing\nReturn: RETURN`;
 const upsPayload = (type, extra = {}) => ({ hook_event_name: 'UserPromptSubmit', prompt: dispatchOf(type), cwd: work(), ...extra });
-const CC = { harness: 'claude-code' };
 
 test('T122-cc SubagentStart (Claude Code): the plan is made, not given as a command: line 2 is M18\'s sentence and holds no plan command', async () => {
   await Promise.all(PLAN_TYPES.map(async type => {
     const cwd = work();
     const text = await startText(SKILL, payloadOf('SubagentStart', type, { cwd }));
     assert.equal(text.split('\n')[1], line2Plan(planFileOf(cwd, IDS[type])), type);
-    assert.ok(!/plan-make\.mjs|Make your plan, PLAN\.md: node/.test(text), `${type}: the plan command of DSH's :122 is in the text`);
+    assert.ok(!/plan-make\.mjs|Make your plan, PLAN\.md: node/.test(text), `${type}: a plan command is in the text`);
     assert.ok(existsSync(planFileOf(cwd, IDS[type])), `${type}: the plan was not made`);
     assertClean(text, type);
   }));
 });
 
+// ---- U: UserPromptSubmit ----------------------------------------------------------------------------------------------------
 for (const type of TYPES) {
-  test(`T122-T156-dsh UserPromptSubmit, DSH payload (no harness), ${type}: the reading order of :156${PLAN_TYPES.includes(type) ? ' with the plan step of :122' : ''}, word for word`, async () => {
-    assert.equal(context(await hook(SKILL, upsPayload(type)), 'UserPromptSubmit'), dshOrder(SKILL, type));
+  test(`U1 UserPromptSubmit with the first line \`agent-swarm: ${type}\`: no byte`, async () => {
+    assert.equal(await hook(SKILL, upsPayload(type)), '');
   });
 }
 
-test('T142-dsh UserPromptSubmit and --print, DSH, a copy of the skill that lacks references\\called.md: the sentence of :142 word for word (a lead and an investigator)', async () => {
-  await Promise.all(['lead', 'investigator'].map(async type => {
-    assert.equal(context(await hook(SKILL_NO_CALLED, upsPayload(type)), 'UserPromptSubmit'), dshMissingCalled(SKILL_NO_CALLED, type), type);
-    assert.equal(await cli(SKILL_NO_CALLED, [type]), dshMissingCalled(SKILL_NO_CALLED, type), `--print ${type}`);
-  }));
-});
-
-test('T142-cc UserPromptSubmit with harness claude-code, a copy of the skill that lacks references\\called.md: no byte; the same payload without `harness` gives the sentence of :142 (control)', async () => {
-  for (const type of ['lead', 'investigator']) {
-    assert.equal(context(await hook(SKILL_NO_CALLED, upsPayload(type)), 'UserPromptSubmit'), dshMissingCalled(SKILL_NO_CALLED, type), `control, ${type}`);
-    assert.equal(await hook(SKILL_NO_CALLED, upsPayload(type, CC)), '', type);
-  }
-});
-
-// ---- D: DSH unchanged ------------------------------------------------------------------------------------------------------
-for (const type of TYPES) {
-  test(`D4 Compacted, DSH payload, ${type}: the text of main`, async () => {
-    assert.equal(context(await hook(SKILL, { hook_event_name: 'Compacted', prompt: dispatchOf(type), cwd: work() }), 'Compacted'), dshCompacted(SKILL, type));
-  });
-  test(`D5 --print ${type} and --print ${type} --compacted: the text of main`, async () => {
-    assert.equal(await cli(SKILL, [type]), dshOrder(SKILL, type));
-    assert.equal(await cli(SKILL, [type, '--compacted']), dshCompacted(SKILL, type));
-  });
-}
-
-test('D3 a UserPromptSubmit payload that also holds the fields of a start (agent_id, agent_type, transcript_path) and no harness: the text of main, nothing of M18', async () => {
-  const type = 'investigator';
-  const plain = context(await hook(SKILL, upsPayload(type)), 'UserPromptSubmit');
-  const extra = context(await hook(SKILL, upsPayload(type, { agent_id: IDS[type], agent_type: `agent-swarm:agent-swarm-${type}`, transcript_path: TRANSCRIPT })), 'UserPromptSubmit');
-  assert.equal(extra, plain);
-  assert.equal(plain, dshOrder(SKILL, type));
-});
-
-// ---- U: UserPromptSubmit with harness claude-code ---------------------------------------------------------------------------
-for (const type of TYPES) {
-  test(`U1 UserPromptSubmit with harness claude-code and the first line \`agent-swarm: ${type}\`: no byte; the same payload without \`harness\` gives main's text (control)`, async () => {
-    assert.equal(context(await hook(SKILL, upsPayload(type)), 'UserPromptSubmit'), dshOrder(SKILL, type), 'control');
-    assert.equal(await hook(SKILL, upsPayload(type, CC)), '');
-  });
-}
-
-test('U2 UserPromptSubmit with harness claude-code and the first line of a trial (`agent-swarm: trial lead`) or of an unknown type (`agent-swarm: wizard`): no byte; the trial line without `harness` gives a text (control)', async () => {
+test('U2 UserPromptSubmit with the first line of a trial (`agent-swarm: trial lead`) or of an unknown type (`agent-swarm: wizard`): no byte', async () => {
   const trial = { prompt: 'agent-swarm: trial lead\nTask: a trial' };
-  assert.notEqual(await hook(SKILL, upsPayload('lead', trial)), '', 'control: the trial line gives a text in DSH');
-  assert.equal(await hook(SKILL, upsPayload('lead', { ...trial, ...CC })), '', 'trial line');
-  assert.equal(await hook(SKILL, upsPayload('wizard', CC)), '', 'unknown type');
+  assert.equal(await hook(SKILL, upsPayload('lead', trial)), '', 'trial line');
+  assert.equal(await hook(SKILL, upsPayload('wizard')), '', 'unknown type');
 });
 
 // ---- G: the filled line of the timer's minutes (row HG, the hooks design) ----------------------------------------------------
@@ -825,29 +727,10 @@ test('G3 the reader or the texts module cannot be loaded: the text is lines 1 to
   await Promise.all([control, ...variants]);
 });
 
-test('G4 DSH\'s texts hold no filled line: the UserPromptSubmit text, the Compacted text and --print, with the two minutes set, for the seven types (the text of main stays); control: the Claude Code start text of the same type holds it', async () => {
-  const env = optionsEnv({ check_minutes: '10', close_minutes: '20' });
-  assert.ok(MARKS_HEAD.length > 20, 'the fixture: the words of the filled line before its minutes');
-  await Promise.all(TYPES.map(async type => {
-    assert.ok((await startText(SKILL, payloadOf('SubagentStart', type), env)).includes(MARKS_HEAD), `control: the Claude Code start text of ${type} holds the filled line`);
-    // each of the four texts is made once; it holds no part of the filled line, and it is the text of main
-    const [ups, compacted, printed, printedCompacted] = await Promise.all([
-      hook(SKILL, upsPayload(type), env).then(out => context(out, 'UserPromptSubmit')),
-      hook(SKILL, { hook_event_name: 'Compacted', prompt: dispatchOf(type), cwd: work() }, env).then(out => context(out, 'Compacted')),
-      printOf(SKILL, [type], env),
-      printOf(SKILL, [type, '--compacted'], env),
-    ]);
-    for (const text of [ups, compacted, printed, printedCompacted]) assert.ok(!text.includes(MARKS_HEAD), `${type}: a DSH text holds the filled line:\n${text}`);
-    assert.equal(ups, dshOrder(SKILL, type), `${type}: UserPromptSubmit`);
-    assert.equal(compacted, dshCompacted(SKILL, type), `${type}: Compacted`);
-    assert.equal(printed.replace(/\r?\n$/, ''), dshOrder(SKILL, type), `${type}: --print`);
-    assert.equal(printedCompacted.replace(/\r?\n$/, ''), dshCompacted(SKILL, type), `${type}: --print --compacted`);
-  }));
-});
 });
 
 // ---- Z: no file outside the temp folders -------------------------------------------------------------------------------------
-// Every run had a HOME, a DSH_HOME, a skill copy and a cwd of its own in the temp tree, so a write outside it comes through a path the
+// Every run had a HOME, a copy of the scripts and a cwd of its own in the temp tree, so a write outside it comes through a path the
 // payload or the code names: the places a relative path or the checkout's own folders would reach are looked at here; the real HOME is not.
 // It stands after the suite above (a test at this level starts when the one before it, the suite, has ended), and ends the --batch workers: each exits 0.
 test('Z1 after all runs: the folder of the hook and the working folder of this process hold what they held; the hook\'s own working folder is empty; every --batch worker exited 0 with nothing on stderr', async () => {

@@ -244,7 +244,7 @@ describe('dump-transcript.cjs', { concurrency: 16 }, () => {
     const t = b.text.split('\n');
     assert.equal(t.length, 4, `text of r3b: ${JSON.stringify(b.text)}`);
     assert.equal(t[0], 'Which readers are in scope?');
-    assert.deepEqual(JSON.parse(t[1].replace(/^-> /, '')), ['Claude Code', 'DSH']);
+    assert.deepEqual(JSON.parse(t[1].replace(/^-> /, '')), lineObj(ROWS, 'r3b').toolUseResult.answers['Which readers are in scope?']);
     assert.ok(t[1].startsWith('-> '));
     assert.equal(t[2], 'How many runs?');
     assert.equal(t[3], '-> 3');

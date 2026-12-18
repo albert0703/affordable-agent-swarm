@@ -5,7 +5,7 @@
 // `timer-start`, `timer-stop`, `moments`, `reload`.
 //
 // A hook script's file name (plan-file.mjs, called-files.mjs, dispatch-guard.mjs, plan-dispatch.mjs, plan-write.mjs,
-// scope-words-guard.mjs): the payload is changed into the shape the script reads under DSH (translate below), the script
+// scope-words-guard.mjs): the payload is changed into the shape the scripts read (translate below), the script
 // is run with node from this folder with the changed payload on stdin, and its stdout, stderr and exit code are the
 // ones this script gives. The six scripts are not edited; a file name that is not one of the six runs no file.
 // `dispatch-guard.mjs` and `plan-dispatch.mjs` act, on a PreToolUse payload of an Agent call, when the call's `subagent_type`
@@ -46,8 +46,6 @@ const ANSWERS = ['agent-type', 'map'];
 const SOFT = ['timer', 'timer-start', 'timer-stop', 'moments', 'reload'];
 const ARGUMENTS = [...HOOK_SCRIPTS, ...ANSWERS, ...SOFT];
 const PLUGIN = 'agent-swarm';
-const ANTHROPIC = 'anthropic';
-const HARNESS = 'claude-code';
 const TYPES = ['lead', 'designer', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
 const AGENT_FILE = new RegExp(`^${PLUGIN}:${PLUGIN}-(${TYPES.join('|')})$`); // `subagent_type` and `agent_type` of the seven
 // The Agent types, besides a name that begins with PLUGIN, on which the hook scripts of PASS_FOREIGN act; for any other type they end at once.
@@ -86,25 +84,15 @@ function readPayload() {
   return payload;
 }
 
-// Claude Code's payload as the six scripts read DSH's.
+// Claude Code's payload in the shape the six scripts read: their input shape.
 function translate(payload) {
   const out = { ...payload };
-  const agentCall = isAgentCall(payload);
-  // `Agent` and its alias `Task` are DSH's `subagent`; another tool name stays.
-  if (agentCall) out.tool_name = 'subagent';
-  // DSH's human session is `session-<uuid>` and a called session is a bare id; Claude Code gives the main session's bare
-  // uuid in both, and `agent_id` in a called agent.
+  // `Agent` and its alias `Task` are the scripts' `subagent`; another tool name stays.
+  if (isAgentCall(payload)) out.tool_name = 'subagent';
+  // The scripts take main's session id as `session-<uuid>` and a called agent's as its bare id; Claude Code gives the main
+  // session's bare uuid in both, and `agent_id` in a called agent.
   if (typeof payload.agent_id === 'string' && payload.agent_id !== '') out.session_id = payload.agent_id;
   else if (typeof payload.session_id === 'string' && payload.session_id !== '') out.session_id = `session-${payload.session_id}`;
-  // DSH's `subagent` call sets `reasoning_effort` and `provider`; Claude Code's `Agent` call has `effort` and no provider.
-  if (agentCall && isObject(payload.tool_input)) {
-    const input = { ...payload.tool_input };
-    if (Object.hasOwn(input, 'effort')) input.reasoning_effort = input.effort;
-    if (!Object.hasOwn(input, 'provider')) input.provider = ANTHROPIC;
-    out.tool_input = input;
-  }
-  // How dispatch-guard.mjs tells a Claude Code payload from DSH's, which has no `harness` key.
-  out.harness = HARNESS;
   return out;
 }
 
@@ -145,7 +133,7 @@ async function agentTypeAnswer(payload) {
   const type = typeOfCall(input);
   if (type === null) return '';
   const key = settingsKey(type);
-  const settings = (await importHere('settings.mjs')).readSettings({ harness: 'cc' });
+  const settings = (await importHere('settings.mjs')).readSettings();
 
   const problems = settings.problems.filter((p) => p.key === `${key}_model` || p.key === `${key}_effort`);
   if (problems.length > 0) {
@@ -197,7 +185,7 @@ async function agentTypeAnswer(payload) {
 // when there are none.
 async function mapAnswer(payload) {
   if (payload.hook_event_name !== 'SessionStart' || hasAgentId(payload)) return '';
-  const { problems } = (await importHere('settings.mjs')).readSettings({ harness: 'cc' });
+  const { problems } = (await importHere('settings.mjs')).readSettings();
   if (problems.length === 0) return '';
   return JSON.stringify({ systemMessage: problems.map((p) => `agent-swarm settings: ${p.line}`).join('\n') });
 }
@@ -213,7 +201,7 @@ async function callerOf(payload) {
 // file: env alone). '' when settings.mjs cannot be loaded or read; the text it ends then stands without it.
 async function marksLine(texts) {
   try {
-    const { marks } = (await importHere('settings.mjs')).readSettings({ harness: 'cc' });
+    const { marks } = (await importHere('settings.mjs')).readSettings();
     return texts.fill(texts.CLAUDE_CODE.MARKS_TEXT, { think: texts.fmtMin(marks.thinkMs), close: texts.fmtMin(marks.closeMs) });
   } catch {
     return '';
@@ -265,7 +253,7 @@ async function timerRoute(arg, payload) {
     timer.startRecord(payload, process.env, Date.now());
     return '';
   }
-  const { marks } = (await importHere('settings.mjs')).readSettings({ harness: 'cc' });
+  const { marks } = (await importHere('settings.mjs')).readSettings();
   const answer = timer.timerAnswer(payload, process.env, Date.now(), marks);
   return answer === null || answer === undefined ? '' : JSON.stringify(answer);
 }

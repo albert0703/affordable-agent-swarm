@@ -33,10 +33,10 @@
 //     The later plan, PLAN-LATER.md, holds the work whose turn has not come and reads K9 alone, with a text of its own.
 // A hook that meets an error prints no byte, writes one line to errors.log and exits 0: the message and the call go
 // through. Output: Claude Code's JSON on stdout, exit 0 (a deny at UserPromptSubmit would drop the human's message).
-// Two harnesses read what these print: DSH, and Claude Code by the front script cc-hook.mjs, whose translate adds `harness:
-// 'claude-code'` to the payload (spec R3, R8). The texts that name a tool or a way of DSH (hook A's line of a held step, hook B's
-// R2, and the two lines of err of the command plan-make.mjs) have a form for each; a payload with no such field gets DSH's, as ever.
-// The command gets no payload: it takes Claude Code's form when DSH_SESSION_ID is not set and CLAUDECODE is `1`.
+// The payload the hooks read is the shape that the front script cc-hook.mjs (translate) gives Claude Code's payload: tool_name
+// `subagent` for an `Agent` or `Task` call, session_id `session-<uuid>` for the main session and the bare `agent_id` for a called
+// agent. The texts that name a tool (hook A's line of a held step, hook B's R2) name Claude Code's: the `Agent` call, and the
+// reviewer by its `subagent_type`. The command plan-make.mjs gets no payload.
 // State: one JSON-lines file per session under <user home>\.agent-swarm\state\, outside the skill's folder
 // (PLAN_FILE_STATE_DIR moves it for the tests); the clock
 // is PLAN_FILE_NOW (an ISO time) when set, for the tests. PLAN_FILE_CLOCK=node makes the local time node's own, with no
@@ -127,12 +127,6 @@ const deny = (reason) => JSON.stringify({
   hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
 });
 
-/**
- * Whether a payload is Claude Code's: its field `harness` is `claude-code` (cc-hook.mjs, translate, sets it). A payload with no such
- * field, or with another value, is DSH's. A Claude Code payload gets the texts of hooks A and B in Claude Code's words (the dispatch
- * tool is the `Agent` call, the type a reviewer is called by is its `subagent_type`); a DSH payload gets the texts of DSH, as they were.
- */
-const isClaudeCode = (input) => input.harness === 'claude-code';
 /** The `subagent_type` of the reviewer's agent file (the plugin's agent of the type reviewer), the way a Claude Code call names a reviewer. */
 const CC_REVIEWER_TYPE = 'agent-swarm:agent-swarm-reviewer';
 
@@ -191,7 +185,7 @@ export function actContext(input, { subagentCall = false, writeCall = false } = 
   const sessionId = typeof input.session_id === 'string' ? input.session_id : '';
   const m = SESSION_RE.exec(sessionId);
   if (!m) return null;
-  if (subagentCall && !String(input.tool_name ?? '').startsWith('subagent')) return null;
+  if (subagentCall && input.tool_name !== 'subagent') return null;
   if (writeCall && !/^(write|edit)$/i.test(String(input.tool_name ?? ''))) return null;
   const cwd = typeof input.cwd === 'string' ? input.cwd : '';
   if (cwd === '') return null;
@@ -659,8 +653,7 @@ function reminderLine(input, ctx, specs) {
  * event is passed over; a `made` in another folder whose file is gone is not such a record: `home` is then this folder):
  * then it prints the line `This session has no plan file`. With the plan file there it prints the lines about the plan,
  * line 1 with `(made now)` when this run made it. A subagent session gets no plan made. The line of a step held for review says
- * "an `Agent` call is refused" for a Claude Code payload (isClaudeCode) and "a subagent call is refused" for another. For the
- * main session of a Claude Code payload whose plan is filled in, the last line is the reminder (reminderLine) when it comes.
+ * "an `Agent` call is refused". For the main session whose plan is filled in, the last line is the reminder (reminderLine) when it comes.
  */
 export function planFileAnswer(input) {
   const ctx = actContext(input);
@@ -686,13 +679,11 @@ export function planFileAnswer(input) {
     out.push(...bad);
     const found = checkLine(specs, planText);
     if (found !== null) out.push(found);
-    // The dispatch tool is `subagent` in DSH's words, the `Agent` call in Claude Code's (the payload's `harness`).
-    const call = isClaudeCode(input) ? 'an `Agent` call' : 'a subagent call';
     for (const h of heldSteps(ctx, lines).slice(0, 3)) {
-      out.push(`Step ${h.n} has ${h.k} pieces for other sessions and no review: ${call} is refused until ${h.review} has text. Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first; after his OK, send one reviewer, which writes its findings there. He asked to pass the review: write his words and their seq into ${h.review}.`);
+      out.push(`Step ${h.n} has ${h.k} pieces for other sessions and no review: an \`Agent\` call is refused until ${h.review} has text. Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first; after his OK, send one reviewer, which writes its findings there. He asked to pass the review: write his words and their seq into ${h.review}.`);
     }
-    // The reminder: main of Claude Code, a plan that is filled in (line 1, the title, is not the template's).
-    if (ctx.human && isClaudeCode(input) && !unfilledNumbers(lines, unfilled).includes(1)) {
+    // The reminder: the main session, a plan that is filled in (line 1, the title, is not the template's).
+    if (ctx.human && !unfilledNumbers(lines, unfilled).includes(1)) {
       const reminder = reminderLine(input, ctx, specs);
       if (reminder !== null) out.push(reminder);
     }
@@ -730,9 +721,9 @@ function specFileOfStep(ctx, n) {
   return hit ? join(ctx.planDir, hit.name) : null;
 }
 
-/** R2's refusal: `cc` is true for a Claude Code payload, which names the reviewer by its `subagent_type`; DSH's names it by the first line of its prompt. */
-function r2(ctx, step, cc) {
-  const reviewerIs = cc ? `its \`subagent_type\` is \`${CC_REVIEWER_TYPE}\`` : 'its prompt\'s first line is "agent-swarm: reviewer"';
+/** R2's refusal: it names the reviewer by its `subagent_type`. */
+function r2(ctx, step) {
+  const reviewerIs = `its \`subagent_type\` is \`${CC_REVIEWER_TYPE}\``;
   const specFile = specFileOfStep(ctx, step.n);
   const reads = specFile !== null
     ? `It reads ${ctx.planFile} and the spec of the step, ${specFile}, and writes ${step.review}.`
@@ -752,15 +743,10 @@ function r2(ctx, step, cc) {
 }
 
 /**
- * Whether the call (`ti`, its `tool_input`) is a reviewer's. A DSH payload: the first line with text of its prompt starts with
- * `agent-swarm: reviewer` (case not counted). A Claude Code payload (`cc`): its `subagent_type` is `agent-swarm:agent-swarm-reviewer`,
- * and its prompt's first line is not read (a call with that line and no such type, or another type, is not a reviewer's).
+ * Whether the call (`ti`, its `tool_input`) is a reviewer's: its `subagent_type` is `agent-swarm:agent-swarm-reviewer`. The first
+ * line of its prompt is not read (a call with a first line `agent-swarm: reviewer` and no such type, or another type, is not a reviewer's).
  */
-function reviewerCall(ti, cc) {
-  if (cc) return ti.subagent_type === CC_REVIEWER_TYPE;
-  const first = String(ti.prompt ?? '').split(/\r?\n/).find((l) => l.trim() !== '');
-  return first !== undefined && /^agent-swarm\s*:\s*reviewer\b/i.test(first);
-}
+const reviewerCall = (ti) => ti.subagent_type === CC_REVIEWER_TYPE;
 
 /** The step id that the prompt's first `Piece:` line names as `step <id>` (an id as STEP_IN_WORK reads it), or null. */
 function pieceStep(prompt) {
@@ -774,8 +760,7 @@ function pieceStep(prompt) {
  * that has no plan file gets PLAN.md made from the template (makePlan), and the call is then refused by R1; a subagent
  * session with no plan file is not acted on. A call whose `Piece:` line names a step in work waits for the review of that
  * step alone; a call that names no step in work waits for the review of the held steps. A reviewer's call goes through a held
- * step: by the first line of its prompt for a DSH payload, by its `subagent_type` for a Claude Code payload (reviewerCall), and
- * the refusal's text names the reviewer in that payload's way (r2).
+ * step: it is known by its `subagent_type` (reviewerCall), and the refusal's text names the reviewer that way (r2).
  */
 export function planDispatchAnswer(input) {
   const ctx = actContext(input, { subagentCall: true });
@@ -793,8 +778,7 @@ export function planDispatchAnswer(input) {
   if (step !== null && stepsInWork(ctx, lines).some((b) => sameStep(b.n, step))) {
     held = held.filter((h) => sameStep(h.n, step));
   }
-  const cc = isClaudeCode(input);
-  if (held.length > 0 && !reviewerCall(ti, cc)) return deny(r2(ctx, held[0], cc));
+  if (held.length > 0 && !reviewerCall(ti)) return deny(r2(ctx, held[0]));
   return null;
 }
 
@@ -1093,7 +1077,7 @@ function k14(rows, before) {
   return rows.filter((r) => {
     const b = was.get(r.n);
     return b !== undefined && isFilled(b.reason) && b.reason !== r.reason && b.step === r.step;
-  }).map((r) => ({ key: 'K14', line: r.line, text: `step ${r.n}: the Reason changed and the Step did not since the last write. A step kept under a new reason makes the reason an excuse: drop the step and reply with the reason before a new one.` }));
+  }).map((r) => ({ key: 'K14', line: r.line, text: `step ${r.n}: the Reason changed and the Step did not since the last write. Name in your reply what changed the Reason. The human rejected the old reason or its step: drop the step, since a step kept under a new reason makes the reason an excuse, and reply with the reason before a new one. Otherwise: keep the step when it follows from the new Reason, and say why it does.` }));
 }
 
 /** K15: one item per filled Steps row with no reason in its Reason cell (empty, or the template's `<...>`), at the row's line. */
@@ -1211,23 +1195,20 @@ export function planWriteAnswer(input) {
 // ---- the command plan-make.mjs (section 12) ------------------------------------------------------------------------
 
 /**
- * The plan of the session `--id <id>` names, else `DSH_SESSION_ID`, else `session-<CLAUDE_CODE_SESSION_ID>`, in `cwd`.
+ * The plan of the session `--id <id>` names, else `session-<CLAUDE_CODE_SESSION_ID>`, in `cwd`.
  * An empty variable counts as not set. `argv` is the command's arguments. Returns `{code, out, err}`: out is the lines
- * for stdout, err the line for stderr (exit 1: no id, an id that does not match, a file that cannot be written). The command gets no
- * payload: its two lines of err for an id are Claude Code's words when DSH_SESSION_ID is not set (empty counts as not set) and
- * CLAUDECODE is `1` (Claude Code sets it in the subprocesses it starts); else they are DSH's, as they were.
+ * for stdout, err the line for stderr (exit 1: no id, an id that does not match, a file that cannot be written).
  */
 export function makeOwnPlan(env, cwd, argv = []) {
   const i = argv.indexOf('--id');
   const claude = env.CLAUDE_CODE_SESSION_ID;
-  const id = i >= 0 ? argv[i + 1] : (env.DSH_SESSION_ID || (claude ? `session-${claude}` : undefined));
-  const cc = !env.DSH_SESSION_ID && String(env.CLAUDECODE) === '1';
+  const id = i >= 0 ? argv[i + 1] : (claude ? `session-${claude}` : undefined);
   if (id === undefined || id === '') {
-    return { code: 1, out: [], err: cc ? 'plan-make.mjs: no session id: pass --id <id>, or set CLAUDE_CODE_SESSION_ID.' : 'plan-make.mjs: no session id: pass --id <id>, or set DSH_SESSION_ID. CLAUDE_CODE_SESSION_ID is read when DSH_SESSION_ID is not set.' };
+    return { code: 1, out: [], err: 'plan-make.mjs: no session id: pass --id <id>, or set CLAUDE_CODE_SESSION_ID.' };
   }
   const ctx = sessionPaths(id, cwd);
   if (ctx === null) {
-    return { code: 1, out: [], err: cc ? `plan-make.mjs: the session id "${id}" does not start with 8 characters from 0-9 and a-f, after an optional "session-".` : `plan-make.mjs: the session id "${id}" does not match ^(session-)?([0-9a-f]{8}).` };
+    return { code: 1, out: [], err: `plan-make.mjs: the session id "${id}" does not start with 8 characters from 0-9 and a-f, after an optional "session-".` };
   }
   const out = [];
   try {

@@ -1,10 +1,8 @@
-// Tests of the `Opened:` rule of ../dispatch-guard.mjs, for the Claude Code branch (an `Agent` call, which reaches the guard as tool_name
-// `subagent` with `harness: 'claude-code'` beside tool_input). The rule (SPEC-2.md R2, CHANGED-LINES.md "The check" and item 5 of "The
+// Tests of the `Opened:` rule of ../dispatch-guard.mjs, for an `Agent` call (which reaches the guard as tool_name `subagent`). The rule (SPEC-2.md R2, CHANGED-LINES.md "The check" and item 5 of "The
 // build, file by file"): the prompt of a designer, a lead or an investigator has a line `Opened: <value>`, and the guard refuses one that has
 // none, with BLOCK and the text below, the type named by its word with its article. The line is let through with any value on the line itself
 // (a place and the part of the Reason as it stands there, or `no source — <why>`); the four other types are not asked for it. The refusal
 // comes after the `Piece:` refusal and the type refusal of today. A called agent's call (a payload with `agent_id`) gets main's answer.
-// The other harness (a payload with no `harness`) is out of this file (O1 of the spec is out).
 // Written before the rule exists: on the guard of HEAD 25fca1e the refusal cases fail and the rest pass. Run: node --test tests\dispatch-guard-opened.test.mjs
 // The helpers below are copies of the ones in dispatch-guard.test.mjs (runNodeProcess, guardEnv, pre, BLOCK, ccType, CC_PROMPT, cc, the type and
 // Piece texts of today).
@@ -47,8 +45,8 @@ async function runNodeProcess(args, { input, env, cwd, timeout }) {
   }
 }
 
-// The environment of each run of the guard: a copy of this process's, without a name that a settings reader or a harness check could read
-// (AGENT_SWARM_*, CLAUDE*, DSH_*), and with USERPROFILE and HOME at an empty temp folder.
+// The environment of each run of the guard: a copy of this process's, without a name that a settings reader or a hook could read
+// (AGENT_SWARM_*, CLAUDE*), and with USERPROFILE and HOME at an empty temp folder.
 const SCRATCH = realpathSync.native(mkdtempSync(join(tmpdir(), 'dispatch-guard-opened-test-')));
 after(() => rmSync(SCRATCH, { recursive: true, force: true }));
 const EMPTY_HOME = join(SCRATCH, 'home');
@@ -56,12 +54,12 @@ mkdirSync(EMPTY_HOME);
 function guardEnv(extra = {}) {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (!/^(AGENT_SWARM|CLAUDE|DSH_|USERPROFILE$|HOME$)/i.test(name)) env[name] = value;
+    if (!/^(AGENT_SWARM|CLAUDE|USERPROFILE$|HOME$)/i.test(name)) env[name] = value;
   }
   return { ...env, USERPROFILE: EMPTY_HOME, HOME: EMPTY_HOME, ...extra };
 }
 
-// `top` adds fields beside tool_input in the payload (harness, agent_id).
+// `top` adds fields beside tool_input in the payload (agent_id).
 async function pre(tool, toolInput, { top = {} } = {}) {
   const payload = JSON.stringify({ session_id: 'test', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: toolInput, ...top });
   const r = await runNodeProcess([HOOK], { input: payload, env: guardEnv(), timeout: 60000 });
@@ -78,14 +76,13 @@ const ccType = (type) => `agent-swarm:agent-swarm-${type}`;
 // The seven lines of a prompt, as in dispatch-guard.test.mjs, with no `Opened:` line.
 const CC_PROMPT = 'Piece: 2 of 3 \u2014 the others read docs\nHis request: a test for x (seq 12); this piece adds it\nTask: add the test\n'
   + 'Context: tests/test_x.py\nAcceptance: pytest passes\nReturn: diff + gate output\nDo not: touch app/';
-const CC_MAIN = { harness: 'claude-code' };
-const CC_AGENT = { harness: 'claude-code', agent_id: 'a9f2c41d7e3b05a68' };
+const CC_AGENT = { agent_id: 'a9f2c41d7e3b05a68' };
 /** The tool_input of a translated `Agent` call that is right in every check; `over` changes fields (undefined drops one). */
 const ccCall = (over = {}) => ({
   description: 'x', prompt: CC_PROMPT, subagent_type: ccType('implementer'), run_in_background: true, provider: 'anthropic', ...over,
 });
 async function cc(over = {}, { agent = false } = {}) {
-  return await pre('subagent', ccCall(over), { top: agent ? CC_AGENT : CC_MAIN });
+  return await pre('subagent', ccCall(over), { top: agent ? CC_AGENT : {} });
 }
 
 // Today's Piece text and type text of the Claude Code branch (dispatch-guard.test.mjs, PIECE_HEAD, TEMPLATE_LINES, typeHead, typeTail).

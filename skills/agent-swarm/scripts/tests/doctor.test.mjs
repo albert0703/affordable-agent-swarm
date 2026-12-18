@@ -29,7 +29,7 @@
 // this file (the section "check 4"). Each expected line is written out below word for word from (3): the `<what>` of the row, then the `<fix>`
 // (`claude plugin configure <plugin id> --values-stdin, or /plugin configure agent-swarm; see TUNING.md`, with the id of the enabled
 // install, or the row's own fix). Each test of that section sets its own `CLAUDE_CONFIG_DIR` (a temp folder), and the helper `envOf`
-// removes every variable of the machine that starts `DSH_`, `CLAUDE`, `AGENT_SWARM` or `PLAN_FILE` (so `CLAUDE_CONFIG_DIR`,
+// removes every variable of the machine that starts `CLAUDE`, `AGENT_SWARM` or `PLAN_FILE` (so `CLAUDE_CONFIG_DIR`,
 // `AGENT_SWARM_SETTINGS` and `CLAUDE_PLUGIN_OPTION_*` too) from every run, so that no file of the user's `~/.claude/` and no variable of
 // the machine reaches the doctor. The tests do not ask where the line of `Settings` stands among the others (the section does not say),
 // nor in which order two problems of the check are printed.
@@ -114,11 +114,11 @@ function envOf(w, extra = {}) {
     for (const name of Object.keys(env)) if (name.toUpperCase() === k.toUpperCase()) delete env[name];
     if (v !== undefined) env[k] = v;
   };
-  // No variable of this PC that starts DSH_, CLAUDE, AGENT_SWARM or PLAN_FILE reaches a run (the fix round, section R, the third shared rule).
+  // No variable of this PC that starts CLAUDE, AGENT_SWARM or PLAN_FILE reaches a run (the fix round, section R, the third shared rule).
   // The check Settings (row UB) reads the user's settings.json by CLAUDE_CONFIG_DIR, and a hook's values come as CLAUDE_PLUGIN_OPTION_*:
   // none of the machine's is among what stays. The variables a run reads are set below to temp folders (`extra` sets one for a test that is about it).
-  for (const name of Object.keys(env)) if (/^(DSH_|CLAUDE|AGENT_SWARM|PLAN_FILE)/i.test(name)) delete env[name];
-  set('HOME', w.home); set('USERPROFILE', w.home); set('DSH_HOME', w.home);
+  for (const name of Object.keys(env)) if (/^(CLAUDE|AGENT_SWARM|PLAN_FILE)/i.test(name)) delete env[name];
+  set('HOME', w.home); set('USERPROFILE', w.home);
   set('TEMP', w.tempdir); set('TMP', w.tempdir); set('TMPDIR', w.tempdir);
   set('PLAN_FILE_STATE_DIR', w.state);
   for (const [k, v] of Object.entries(extra)) set(k, v);
@@ -815,7 +815,7 @@ test('Settings: each of the seven <type>_effort keys = "huge-<key>" (its own bad
   expectSettings(r, { faults: EFFORT_KEYS.map((key) => fault(`${key} = "huge-${key}" is not low, medium, high, xhigh or max`)) });
 });
 
-test('Settings: lead_effort = "none" (an effort of DSH only, a fault in Claude Code) gives the fault line "lead_effort = \\"none\\" is not low, medium, high, xhigh or max"', async () => {
+test('Settings: lead_effort = "none" (no effort of Claude Code) gives the fault line "lead_effort = \\"none\\" is not low, medium, high, xhigh or max"', async () => {
   const w = await shared();
   const r = await runSettings(w, withX({ lead_effort: 'none' }));
   expectSettings(r, { faults: [fault('lead_effort = "none" is not low, medium, high, xhigh or max')] });
@@ -881,7 +881,7 @@ test('Settings: a mark in the line is written as String(n) (:226): check_minutes
   });
 });
 
-test('Settings: overdue_minutes, a key of the DSH timer alone, gives the fault line "overdue_minutes is no key of agent-swarm. Fix: remove it, or use a key of TUNING.md"; close_minutes 90 alone is good', async () => {
+test('Settings: overdue_minutes, no key of agent-swarm, gives the fault line "overdue_minutes is no key of agent-swarm. Fix: remove it, or use a key of TUNING.md"; close_minutes 90 alone is good', async () => {
   const w = await shared();
   expectSettings(await runSettings(w, withX({ overdue_minutes: '100' })), { faults: [fault('overdue_minutes is no key of agent-swarm', 'remove it, or use a key of TUNING.md')] });
   expectSettings(await runSettings(w, withX({ close_minutes: '90' })), { ok: true });
@@ -987,11 +987,11 @@ test('Settings: CLAUDE_CONFIG_DIR decides: a folder with no settings.json, or a 
   expectSettings(await run(w, [], { env: envOf(w, { CLAUDE_CONFIG_DIR: configDir(w, withX({ lead_model: 'sonnet' })) }) }), { ok: true });
 });
 
-test('Settings: the doctor checks Claude Code, not DSH: a DSH file ~/.agent-swarm/settings.json with a bad lead_model and a bad close_minutes, and AGENT_SWARM_SETTINGS naming a file that is no JSON, give "ok Settings"; the same bad lead_model in the Claude Code file gives the fault line (:243)', async () => {
+test('Settings: the doctor checks the settings.json of Claude Code and no other file: a file ~/.agent-swarm/settings.json with a bad lead_model and a bad close_minutes, and AGENT_SWARM_SETTINGS naming a file that is no JSON, give "ok Settings"; the same bad lead_model in the Claude Code file gives the fault line (:243)', async () => {
   const w = await makeWorld();
   mkdirSync(join(w.home, '.agent-swarm'));
   writeFileSync(join(w.home, '.agent-swarm', 'settings.json'), JSON.stringify({ lead_model: 'gpt-4', close_minutes: 'ten' }));
-  const notJson = join(w.tmp, 'dsh-not-json.json');
+  const notJson = join(w.tmp, 'not-json.json');
   writeFileSync(notJson, 'not json at all');
   const clean = configDir(w, withX({}));
   expectSettings(await run(w, [], { env: envOf(w, { CLAUDE_CONFIG_DIR: clean }) }), { ok: true });

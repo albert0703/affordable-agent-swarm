@@ -1,5 +1,4 @@
-// plan-write.mjs - PostToolUse command hook in Claude Code's format, run by DeepSeek Harness through its Claude Code
-// hooks bridge (profiles\claude\claude-hooks\hooks.json) on the `write` and `edit` tools. Hook C of the plan hooks; the
+// plan-write.mjs - PostToolUse command hook in Claude Code's format, on the `write` and `edit` tools. Hook C of the plan hooks; the
 // logic is in plan-lib.mjs beside this file.
 //
 // After a write of `<home>\plan\<id8>\PLAN.md`, `SPEC-<id>.md`, `step-*.md` or `PLAN-LATER.md` by a session the human talks to
