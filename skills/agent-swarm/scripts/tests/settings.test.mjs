@@ -11,8 +11,12 @@
 // builds an expected text with the code it checks.
 //
 // Where the module comes from: `../settings.mjs`, or the file `SETTINGS_MJS` names (a copy of the module with one check, one
-// default or one line changed). The `--print` tests copy the module into a plugin root of their own (`<tmp>/plugin/skills/
-// agent-swarm/scripts/settings.mjs`), so the module never reads this repository's files.
+// default or one line changed). The `--print` lines come from `printLines`, which the module exports and which these tests call in
+// the test process (`runPrint`: `process.env` is set for the one synchronous call, then put back). The cases of the command
+// itself (its arguments, its exit code, what it prints on stdout, its start as a script) copy the module into a plugin root of their own
+// (`<tmp>/plugin/skills/agent-swarm/scripts/settings.mjs`) and start node on the copy: they run at the same time, in the suites
+// whose names start `settings.mjs as a command`: the cases of a command line other than `--print cc|dsh` (Wh1, Wh2) run the
+// module as the main module of a worker thread, which Wh5 shows gives what a node process gives.
 //
 // What the tests read and write: temp folders only. At the top of this file HOME and USERPROFILE of the process point at a temp
 // folder, and every `CLAUDE_*` and `AGENT_SWARM_*` variable is deleted, so that a reader that ignores its `env` argument or
@@ -33,9 +37,10 @@
 // line (U3a, Wx16), a UTF-16LE DSH file (U3b), a Claude Code settings.json that is not JSON (U3c, Wx12) and the DSH fix of a run with
 // no USERPROFILE (U3d).
 // Run: node --test "scripts/tests/*.test.mjs"  (in skills/agent-swarm/); one file: node --test scripts/tests/settings.test.mjs
-import { test, after } from 'node:test';
+import { test, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, existsSync, rmSync, realpathSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -1094,18 +1099,81 @@ test('X1 every problem line the reader gives for cc holds no DSH name: dshHits(l
 
 // ---- P: node settings.mjs --print cc|dsh (:148-152) --------------------------------------------------------------------------------
 
-async function runPrint(harness, { cfg, dshPath, env = {} } = {}) {
-  const { script } = await PLUGIN();
-  const childEnv = { ...process.env };
-  if (cfg) childEnv.CLAUDE_CONFIG_DIR = cfg;
-  if (dshPath) childEnv.AGENT_SWARM_SETTINGS = dshPath;
-  Object.assign(childEnv, env);
-  const run = spawnSync(process.execPath, [script, '--print', harness], { env: childEnv, encoding: 'utf8', cwd: HOME });
-  assert.equal(run.error, undefined, String(run.error));
-  assert.notEqual(run.stdout, '', `--print ${harness} printed nothing; exit ${run.status}; stderr: ${run.stderr}`);
+/** node started on `args`, at the same time as the other cases of its suite: { status, stdout, stderr } of the run, `error` when node did not start. */
+function startNode(args, { env = { ...process.env }, cwd = HOME } = {}) {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (d) => (stdout += d));
+    child.stderr.setEncoding('utf8').on('data', (d) => (stderr += d));
+    child.on('error', (error) => done({ error, status: null, stdout, stderr }));
+    child.on('close', (status) => done({ status, stdout, stderr }));
+  });
+}
+/**
+ * The unmodified module run as the main module of a worker thread, in place of a node process: { status, stdout, stderr } as startNode gives
+ * them (the exit code from the worker's 'exit' event, the output once both streams have ended). A case that needs a working folder, a
+ * start by `node -e`, or a start by node's own entry (the cases of Y5c) is a process case: startNode.
+ */
+function startWorker(script, argv, { env = { ...process.env } } = {}) {
+  return new Promise((done) => {
+    const worker = new Worker(pathToFileURL(script), { argv, env, stdout: true, stderr: true });
+    let stdout = '';
+    let stderr = '';
+    let status;
+    const ended = (stream) => new Promise((resolve) => stream.on('end', resolve));
+    const streams = [ended(worker.stdout), ended(worker.stderr)];
+    worker.stdout.setEncoding('utf8').on('data', (d) => (stdout += d));
+    worker.stderr.setEncoding('utf8').on('data', (d) => (stderr += d));
+    worker.on('error', (error) => (stderr += `worker error: ${error.stack}`));
+    const exited = new Promise((resolve) => worker.on('exit', (code) => ((status = code), resolve())));
+    Promise.all([exited, ...streams]).then(() => done({ status, stdout, stderr }));
+  });
+}
+const printed = (run) => {
   const lines = run.stdout.split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
   return { status: run.status, lines, stdout: run.stdout, stderr: run.stderr };
+};
+/** The environment of a `--print` run: this process's, with the folder of Claude Code's settings.json (`cfg`), the DSH file (`dshPath`) and `env` set. */
+const printEnv = ({ cfg, dshPath, env = {} }) => ({
+  ...(cfg ? { CLAUDE_CONFIG_DIR: cfg } : {}),
+  ...(dshPath ? { AGENT_SWARM_SETTINGS: dshPath } : {}),
+  ...env,
+});
+
+/**
+ * What `node settings.mjs --print <harness>` prints and exits with, from `printLines`, which that command calls: the lines joined by a
+ * line break with one at the end on stdout, exit 1 when there is a problem, else 0. `process.env` holds the run's variables for the
+ * one synchronous call (no await between the set and the restore, so a case that runs at the same time never sees them).
+ */
+async function runPrint(harness, opts = {}) {
+  const { printLines } = await api();
+  assert.equal(typeof printLines, 'function', `${MODULE} does not export printLines`);
+  const set = printEnv(opts);
+  const before = Object.keys(set).map((name) => [name, process.env[name]]);
+  Object.assign(process.env, set);
+  let result;
+  try {
+    result = printLines(harness);
+  } finally {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  const stdout = `${result.lines.join('\n')}\n`;
+  return { status: result.failed ? 1 : 0, lines: result.lines, stdout, stderr: '' };
+}
+
+/** The command itself: `node <copy of the module> --print <harness>` with the environment of `runPrint`, the run's output split in lines. */
+async function runPrintProcess(harness, opts = {}) {
+  const { script } = await PLUGIN();
+  const run = await startNode([script, '--print', harness], { env: { ...process.env, ...printEnv(opts) } });
+  assert.equal(run.error, undefined, String(run.error));
+  assert.notEqual(run.stdout, '', `--print ${harness} printed nothing; exit ${run.status}; stderr: ${run.stderr}`);
+  return printed(run);
 }
 
 const SET_CC = {
@@ -1537,35 +1605,63 @@ test('Wg2 --print dsh: a plain alias beside a provider value still prints the al
 
 async function runArgs(args) {
   const { script } = await PLUGIN();
-  const run = spawnSync(process.execPath, [script, ...args], { env: { ...process.env }, encoding: 'utf8', cwd: HOME });
-  assert.equal(run.error, undefined, String(run.error));
-  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+  return startWorker(script, args);
 }
-for (const args of [['--print'], ['--print', 'cc', 'extra'], ['--print', 'codex'], ['--prnt', 'cc'], ['cc'], ['--print', 'cc', 'dsh'], ['cc', '--print'], ['-p', 'dsh']]) {
-  test(`Wh1 node settings.mjs ${args.join(' ')}: stderr "settings.mjs: cannot use ${args.join(' ')}; ${USAGE_LINE}", exit 1, nothing on stdout (block :165)`, async () => {
-    const run = await runArgs(args);
+describe('settings.mjs as a command: a command line other than --print cc|dsh (block :165)', { concurrency: 8 }, () => {
+  for (const args of [['--print'], ['--print', 'cc', 'extra'], ['--print', 'codex'], ['--prnt', 'cc'], ['cc'], ['--print', 'cc', 'dsh'], ['cc', '--print'], ['-p', 'dsh']]) {
+    test(`Wh1 node settings.mjs ${args.join(' ')}: stderr "settings.mjs: cannot use ${args.join(' ')}; ${USAGE_LINE}", exit 1, nothing on stdout (block :165)`, async () => {
+      const run = await runArgs(args);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.equal(run.stdout, '');
+      assert.equal(run.stderr.replace(/\r?\n$/, ''), `settings.mjs: cannot use ${args.join(' ')}; ${USAGE_LINE}`);
+    });
+  }
+  test('Wh2 node settings.mjs with no argument: exit 1, nothing on stdout, one stderr line that starts "settings.mjs: " and holds the usage (block :165)', async () => {
+    const run = await runArgs([]);
     assert.equal(run.status, 1, run.stdout + run.stderr);
     assert.equal(run.stdout, '');
-    assert.equal(run.stderr.replace(/\r?\n$/, ''), `settings.mjs: cannot use ${args.join(' ')}; ${USAGE_LINE}`);
+    const err = run.stderr.replace(/\r?\n$/, '');
+    assert.ok(err.startsWith('settings.mjs: '), err);
+    assert.ok(err.endsWith(USAGE_LINE), err);
+    assert.equal(err.includes('\n'), false, 'one line');
   });
-}
-test('Wh2 node settings.mjs with no argument: exit 1, nothing on stdout, one stderr line that starts "settings.mjs: " and holds the usage (block :165)', async () => {
-  const run = await runArgs([]);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.equal(run.stdout, '');
-  const err = run.stderr.replace(/\r?\n$/, '');
-  assert.ok(err.startsWith('settings.mjs: '), err);
-  assert.ok(err.endsWith(USAGE_LINE), err);
-  assert.equal(err.includes('\n'), false, 'one line');
-});
-test('Wh3 the two good command lines still print and exit by the problems: --print cc and --print dsh with no problem exit 0, no stderr (block :165 keeps :148)', async () => {
-  const cfg = cfgDir(plug({ on: ['agent-swarm@x'] }));
-  const cc = await runPrint('cc', { cfg });
-  assert.equal(cc.status, 0);
-  assert.equal(cc.stderr, '');
-  const dshRun = await runPrint('dsh', { dshPath: dshFile(null) });
-  assert.equal(dshRun.status, 0);
-  assert.equal(dshRun.stderr, '');
+  test('Wh3 the two good command lines still print and exit by the problems: --print cc and --print dsh with no problem exit 0, no stderr (block :165 keeps :148)', async () => {
+    const cfg = cfgDir(plug({ on: ['agent-swarm@x'] }));
+    const dshPath = dshFile(null);
+    const [cc, dshRun] = await Promise.all([runPrintProcess('cc', { cfg }), runPrintProcess('dsh', { dshPath })]);
+    assert.equal(cc.status, 0);
+    assert.equal(cc.stderr, '');
+    assert.equal(dshRun.status, 0);
+    assert.equal(dshRun.stderr, '');
+    // The other cases of this file take the lines from printLines in the test process: the command prints the same lines.
+    assert.equal(cc.stdout, (await runPrint('cc', { cfg })).stdout);
+    assert.equal(dshRun.stdout, (await runPrint('dsh', { dshPath })).stdout);
+  });
+  test('Wh4 --print cc and --print dsh with a problem: the command exits 1 and prints the lines that printLines gives, the problem line last (block :165 keeps :148, :152)', async () => {
+    const cc = { cfg: cfgDir(plug({ on: ['agent-swarm@x'], configs: { 'agent-swarm@x': { lead_model: 'gpt-4' } } })) };
+    const dshRun = { dshPath: dshFile({ lead_model: 'gpt-4' }) };
+    const [ccProcess, dshProcess] = await Promise.all([runPrintProcess('cc', cc), runPrintProcess('dsh', dshRun)]);
+    for (const [process_, inProcess, what] of [
+      [ccProcess, await runPrint('cc', cc), whatModel('lead_model', 'gpt-4', 'cc')],
+      [dshProcess, await runPrint('dsh', dshRun), whatModel('lead_model', 'gpt-4', 'dsh')],
+    ]) {
+      assert.equal(process_.status, 1, process_.stdout + process_.stderr);
+      assert.equal(process_.stderr, '');
+      assert.equal(process_.stdout, inProcess.stdout);
+      assert.ok(process_.lines.at(-1).startsWith(`problem: ${what}. Fix: `), process_.stdout);
+    }
+  });
+  test('Wh5 a worker thread and a node process give the same stdout, stderr and exit code on the module: no argument (exit 1, stderr), --print dsh with a good file (exit 0, its lines), --print dsh with a bad value (exit 1, a problem line)', async () => {
+    const { script } = await PLUGIN();
+    const good = dshFile({ lead_model: 'sonnet' });
+    const bad = dshFile({ lead_model: 'gpt-4' });
+    for (const [args, env] of [[[], {}], [['--print', 'dsh'], { AGENT_SWARM_SETTINGS: good }], [['--print', 'dsh'], { AGENT_SWARM_SETTINGS: bad }]]) {
+      const childEnv = { ...process.env, ...env };
+      const [viaProcess, viaWorker] = await Promise.all([startNode([script, ...args], { env: childEnv }), startWorker(script, args, { env: childEnv })]);
+      assert.equal(viaProcess.error, undefined, String(viaProcess.error));
+      assert.deepEqual(viaWorker, { status: viaProcess.status, stdout: viaProcess.stdout, stderr: viaProcess.stderr }, `node settings.mjs ${args.join(' ')}`);
+    }
+  });
 });
 
 // ---- i: a harness other than cc and dsh: a TypeError (block :165) ------------------------------------------------------------
@@ -1722,8 +1818,8 @@ function expectProblemFor(behaviour, r, spec) {
 }
 const printedProblems = (p) => p.lines.filter((l) => l.startsWith('problem: '));
 const homeFile = (home) => join(home, '.agent-swarm', 'settings.json');
-function runNode(args, { env = {}, cwd = HOME } = {}) {
-  const run = spawnSync(process.execPath, args, { env: { ...process.env, ...env }, encoding: 'utf8', cwd });
+async function runNode(args, { env = {}, cwd = HOME } = {}) {
+  const run = await startNode(args, { env: { ...process.env, ...env }, cwd });
   assert.equal(run.error, undefined, String(run.error));
   return run;
 }
@@ -1991,6 +2087,7 @@ test('Y3d2 ruling U3d: neither USERPROFILE nor HOME in env, the file in the syst
 
 // On Windows a child process that is given no USERPROFILE gets the parent's back (libuv copies it into the child's environment), so
 // the child is given an empty one: the reader takes `USERPROFILE || HOME`, and an empty USERPROFILE is "no USERPROFILE" to it.
+// `runPrint` now sets USERPROFILE to the empty string in the test process for the one call: the state that child had.
 test('Y3d3 ruling U3d: --print dsh run with HOME and an empty USERPROFILE (a child cannot be run with none) -> the problem line\'s fix names that home folder and not %USERPROFILE%', async () => {
   const home = mk('home-u3d3');
   put(homeFile(home), JSON.stringify({ lead_model: 'gpt-4' }));
@@ -2048,74 +2145,77 @@ const PLUGIN_NO_MAIN = once(() => {
 const STARTS = [['a node with import.meta.main (this node)', PLUGIN], ['a node without import.meta.main (the copy deletes it)', PLUGIN_NO_MAIN]];
 const importerCode = (script) => `const m = await import(${JSON.stringify(pathToFileURL(script).href)}); console.log('importer ran', typeof m.readSettings, typeof m.KEYS);`;
 
-test('Y5c0 lines 384-390 (ruling U5): the copy of the module has no import.meta.main: its probe prints "undefined"', async () => {
-  const { probe } = await PLUGIN_NO_MAIN();
-  const run = runNode([probe]);
-  assert.equal(run.status, 0, run.stderr);
-  assert.equal(run.stdout.trim(), 'undefined');
+describe('settings.mjs as a command: the start as a script, lines 384-390 of the reader', { concurrency: 8 }, () => {
+  test('Y5c0 lines 384-390 (ruling U5): the copy of the module has no import.meta.main: its probe prints "undefined"', async () => {
+    const { probe } = await PLUGIN_NO_MAIN();
+    const run = await runNode([probe]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stdout.trim(), 'undefined');
+  });
+
+  for (const [label, plugin] of STARTS) {
+    test(`Y5c1 lines 384-390 (ruling U5), ${label}: node settings.mjs --print dsh as a script prints its lines and exits 0, or 1 with a problem`, async () => {
+      const { script } = await plugin();
+      const file = dshFile({ lead_model: 'sonnet' });
+      const run = await runNode([script, '--print', 'dsh'], { env: { AGENT_SWARM_SETTINGS: file } });
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stderr, '');
+      const lines = run.stdout.split(/\r?\n/);
+      assert.equal(lines[0], `agent-swarm settings in ${file}`);
+      assert.equal(lines[2], 'lead: model sonnet (set), effort xhigh (default)');
+      const bad = dshFile({ lead_model: 'gpt-4' });
+      const run2 = await runNode([script, '--print', 'dsh'], { env: { AGENT_SWARM_SETTINGS: bad } });
+      assert.equal(run2.status, 1, run2.stdout + run2.stderr);
+      assert.equal(run2.stdout.split(/\r?\n/).filter((l) => l.startsWith('problem: ')).length, 1, run2.stdout);
+    });
+
+    test(`Y5c2 lines 384-390 (ruling U5), ${label}: started by a relative path (cwd the scripts folder, argument settings.mjs) it runs as a script`, async () => {
+      const { script } = await plugin();
+      const file = dshFile({ helper_model: 'haiku' });
+      const run = await runNode(['settings.mjs', '--print', 'dsh'], { cwd: dirname(script), env: { AGENT_SWARM_SETTINGS: file } });
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.split(/\r?\n/)[0], `agent-swarm settings in ${file}`);
+      assert.equal(run.stdout.split(/\r?\n/)[7], 'helper: model haiku (set), effort xhigh (default)');
+    });
+
+    // On this node the module's own copy gets the same two command lines (no argument, --print codex) and the same checks in Wh2 and Wh1.
+    if (plugin !== PLUGIN) test(`Y5c3 lines 384-390 (ruling U5), ${label}: as a script with no argument, or with an argument that is no --print cc|dsh: nothing on stdout, a line on stderr, exit 1`, async () => {
+      const { script } = await plugin();
+      const none = await runNode([script]);
+      assert.equal(none.status, 1, none.stdout + none.stderr);
+      assert.equal(none.stdout, '');
+      const err = none.stderr.replace(/\r?\n$/, '');
+      assert.ok(err.startsWith('settings.mjs: ') && err.endsWith(USAGE_LINE) && !err.includes('\n'), err);
+      const other = await runNode([script, '--print', 'codex']);
+      assert.equal(other.status, 1, other.stdout + other.stderr);
+      assert.equal(other.stdout, '');
+      assert.equal(other.stderr.replace(/\r?\n$/, ''), `settings.mjs: cannot use --print codex; ${USAGE_LINE}`);
+    });
+
+    test(`Y5c4 lines 384-390 (ruling U5), ${label}: imported by a script it prints no line and runs no command: the importer's own output only, exit 0`, async () => {
+      const { script } = await plugin();
+      const importer = join(mk('importer'), 'importer.mjs');
+      put(importer, `${importerCode(script)}\n`);
+      const run = await runNode([importer]);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), 'importer ran function object');
+      assert.equal(run.stderr, '');
+    });
+
+    test(`Y5c5 lines 384-390 (ruling U5), ${label}: imported by a command whose argv[1] names no file (node -e CODE no-such-file): it runs no command, exit 0, nothing on stderr`, async () => {
+      const { script } = await plugin();
+      const run = await runNode(['--input-type=module', '-e', importerCode(script), 'no-such-file-for-argv1']);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), 'importer ran function object');
+      assert.equal(run.stderr, '');
+    });
+
+    test(`Y5c6 lines 384-390 (ruling U5), ${label}: imported by a command with no argv[1] (node -e CODE): it runs no command, exit 0, nothing on stderr`, async () => {
+      const { script } = await plugin();
+      const run = await runNode(['--input-type=module', '-e', importerCode(script)]);
+      assert.equal(run.status, 0, run.stdout + run.stderr);
+      assert.equal(run.stdout.trim(), 'importer ran function object');
+      assert.equal(run.stderr, '');
+    });
+  }
 });
-
-for (const [label, plugin] of STARTS) {
-  test(`Y5c1 lines 384-390 (ruling U5), ${label}: node settings.mjs --print dsh as a script prints its lines and exits 0, or 1 with a problem`, async () => {
-    const { script } = await plugin();
-    const file = dshFile({ lead_model: 'sonnet' });
-    const run = runNode([script, '--print', 'dsh'], { env: { AGENT_SWARM_SETTINGS: file } });
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(run.stderr, '');
-    const lines = run.stdout.split(/\r?\n/);
-    assert.equal(lines[0], `agent-swarm settings in ${file}`);
-    assert.equal(lines[2], 'lead: model sonnet (set), effort xhigh (default)');
-    const bad = dshFile({ lead_model: 'gpt-4' });
-    const run2 = runNode([script, '--print', 'dsh'], { env: { AGENT_SWARM_SETTINGS: bad } });
-    assert.equal(run2.status, 1, run2.stdout + run2.stderr);
-    assert.equal(run2.stdout.split(/\r?\n/).filter((l) => l.startsWith('problem: ')).length, 1, run2.stdout);
-  });
-
-  test(`Y5c2 lines 384-390 (ruling U5), ${label}: started by a relative path (cwd the scripts folder, argument settings.mjs) it runs as a script`, async () => {
-    const { script } = await plugin();
-    const file = dshFile({ helper_model: 'haiku' });
-    const run = runNode(['settings.mjs', '--print', 'dsh'], { cwd: dirname(script), env: { AGENT_SWARM_SETTINGS: file } });
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(run.stdout.split(/\r?\n/)[0], `agent-swarm settings in ${file}`);
-    assert.equal(run.stdout.split(/\r?\n/)[7], 'helper: model haiku (set), effort xhigh (default)');
-  });
-
-  test(`Y5c3 lines 384-390 (ruling U5), ${label}: as a script with no argument, or with an argument that is no --print cc|dsh: nothing on stdout, a line on stderr, exit 1`, async () => {
-    const { script } = await plugin();
-    const none = runNode([script]);
-    assert.equal(none.status, 1, none.stdout + none.stderr);
-    assert.equal(none.stdout, '');
-    const err = none.stderr.replace(/\r?\n$/, '');
-    assert.ok(err.startsWith('settings.mjs: ') && err.endsWith(USAGE_LINE) && !err.includes('\n'), err);
-    const other = runNode([script, '--print', 'codex']);
-    assert.equal(other.status, 1, other.stdout + other.stderr);
-    assert.equal(other.stdout, '');
-    assert.equal(other.stderr.replace(/\r?\n$/, ''), `settings.mjs: cannot use --print codex; ${USAGE_LINE}`);
-  });
-
-  test(`Y5c4 lines 384-390 (ruling U5), ${label}: imported by a script it prints no line and runs no command: the importer's own output only, exit 0`, async () => {
-    const { script } = await plugin();
-    const importer = join(mk('importer'), 'importer.mjs');
-    put(importer, `${importerCode(script)}\n`);
-    const run = runNode([importer]);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(run.stdout.trim(), 'importer ran function object');
-    assert.equal(run.stderr, '');
-  });
-
-  test(`Y5c5 lines 384-390 (ruling U5), ${label}: imported by a command whose argv[1] names no file (node -e CODE no-such-file): it runs no command, exit 0, nothing on stderr`, async () => {
-    const { script } = await plugin();
-    const run = runNode(['--input-type=module', '-e', importerCode(script), 'no-such-file-for-argv1']);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(run.stdout.trim(), 'importer ran function object');
-    assert.equal(run.stderr, '');
-  });
-
-  test(`Y5c6 lines 384-390 (ruling U5), ${label}: imported by a command with no argv[1] (node -e CODE): it runs no command, exit 0, nothing on stderr`, async () => {
-    const { script } = await plugin();
-    const run = runNode(['--input-type=module', '-e', importerCode(script)]);
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.equal(run.stdout.trim(), 'importer ran function object');
-    assert.equal(run.stderr, '');
-  });
-}

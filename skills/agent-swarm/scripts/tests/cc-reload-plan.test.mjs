@@ -11,20 +11,30 @@
 // the output of a run of the plugin before the change (one run of `reload` for each agent case, one of `moments`), not typed from a design.
 // Every case runs in a folder of its own (made-up session id, no path or id of the machine): the hook runs with its working folder somewhere
 // else than the payload's cwd, CLAUDE_CONFIG_DIR, CLAUDE_PLUGIN_DATA, PLAN_FILE_STATE_DIR, HOME and TEMP in that folder.
+// How a case runs the code:
+//   - `cc-hook.mjs` exports nothing, so a case that checks its text (B1a, B1b, B1f, B2a, the control of B3a, B4a-B4c, B5a-B5b) starts it as a
+//     process (async: the cases of the file run at the same time, each in its folder);
+//   - a case that checks which plan and which spec files `reload` finds for the payload (B1c, B1d, B1e, B2b, B3b-B3f) calls `reloadPlan` of
+//     plan-lib.mjs in this process, the function `cc-hook.mjs reload` runs for main, with the payload as cc-hook.mjs's `translate` gives it
+//     to it (`session-<id>` and `harness` added). The text built from that result is the one the process cases above check;
+//   - the blank plan of a case is made by `planFileAnswer` (what the UserPromptSubmit row runs) or `makeOwnPlan` (what plan-make.mjs runs),
+//     called in this process, with PLAN_FILE_CLOCK=node (no powershell.exe start for the local time of the `made` record).
+// A call in this process sets the environment and the working folder of the case and puts them back before it returns (inCase), so no
+// other case sees them.
 // Run: node --test tests\cc-reload-plan.test.mjs   (in skills\agent-swarm\scripts)
-import { test, after } from 'node:test';
+import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeOwnPlan, planFileAnswer, reloadPlan, takeNotes } from '../plan-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = resolve(HERE, '..');
 const FRONT = join(SCRIPTS, 'cc-hook.mjs');
-const MAKE = join(SCRIPTS, 'plan-make.mjs');
 
 // ---- the words of SPEC-4.md ------------------------------------------------------------------------------------------------------
 // Text 1 after the change (spec line 14), `<plan>` the full path of PLAN.md, `<specs>` the names of the spec files joined by a comma and a blank.
@@ -84,16 +94,55 @@ function envOf(c) {
     if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|CLAUDECODE$|CLAUDE_PLUGIN_DATA$|CLAUDE_PLUGIN_ROOT$|CLAUDE_CODE_SESSION_ID$|DSH_SESSION_ID$|AGENT_SWARM_SETTINGS$|PLAN_FILE_)/i.test(name)) delete env[name];
   }
   return {
-    ...env, CLAUDE_CONFIG_DIR: c.config, CLAUDE_PLUGIN_DATA: c.data, PLAN_FILE_STATE_DIR: c.state, HOME: c.home, USERPROFILE: c.home, TEMP: c.home, TMP: c.home, TMPDIR: c.home,
+    ...env, CLAUDE_CONFIG_DIR: c.config, CLAUDE_PLUGIN_DATA: c.data, PLAN_FILE_STATE_DIR: c.state, PLAN_FILE_CLOCK: 'node', HOME: c.home, USERPROFILE: c.home, TEMP: c.home, TMP: c.home, TMPDIR: c.home,
   };
 }
-/** `node cc-hook.mjs <arg>` with the payload on stdin, started in `c.hookCwd`. */
+/** `node cc-hook.mjs <arg>` with the payload on stdin, started in `c.hookCwd`, as a process that runs while the other cases run. */
 function run(c, arg, payload) {
-  const r = spawnSync(process.execPath, [FRONT, arg], { input: JSON.stringify(payload), encoding: 'utf8', env: envOf(c), cwd: c.hookCwd, timeout: 60000 });
-  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', error: r.error };
+  return new Promise((done) => {
+    let stdout = '';
+    let stderr = '';
+    let error;
+    let settled = false;
+    const finish = (status) => { if (settled) return; settled = true; clearTimeout(timer); done({ status, stdout, stderr, error }); };
+    const child = spawn(process.execPath, [FRONT, arg], { env: envOf(c), cwd: c.hookCwd, windowsHide: true });
+    const timer = setTimeout(() => child.kill(), 60000);
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => { error = e; finish(null); });
+    child.on('close', (status) => finish(status));
+    child.stdin.on('error', () => { /* the hook ended before it read the payload */ });
+    child.stdin.end(JSON.stringify(payload));
+  });
+}
+/**
+ * Runs `fn` in this process with the environment and the working folder a hook run of case `c` has (envOf, `c.hookCwd`), then puts both back.
+ * `fn` is synchronous and nothing awaits inside it, so no other case runs while the environment is changed.
+ */
+function inCase(c, fn) {
+  const saved = { ...process.env };
+  const savedCwd = process.cwd();
+  const env = envOf(c);
+  for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name];
+  Object.assign(process.env, env);
+  process.chdir(c.hookCwd);
+  try {
+    return fn();
+  } finally {
+    process.chdir(savedCwd);
+    for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
+    takeNotes();
+  }
 }
 const sessionStart = (c, extra = {}) => ({ session_id: SID, transcript_path: c.transcript, cwd: c.proj, hook_event_name: 'SessionStart', source: 'compact', ...extra });
 const agentStart = (c, type) => sessionStart(c, { agent_id: AGENT, agent_type: `agent-swarm:agent-swarm-${type}` });
+/** The payload of main as `translate` of cc-hook.mjs hands it on: the session id as `session-<id>`, and the key `harness`. */
+const translated = (payload) => ({ ...payload, session_id: `session-${payload.session_id}`, harness: 'claude-code' });
+/** What `reload` finds for main of case `c`: `{ plan, specs }` or null (reloadPlan of plan-lib.mjs, the function `cc-hook.mjs reload` runs for main). */
+const reloadOf = (c) => inCase(c, () => reloadPlan(translated(sessionStart(c))));
 
 // ---- plans, specs, and what stands beside them ------------------------------------------------------------------------------------
 const FILLED_PLAN = [
@@ -116,17 +165,16 @@ function writePlan(c, { id8 = ID8, text = FILLED_PLAN, specs = [], base = c.proj
 function writeNoSpecs(c, id8 = ID8) {
   for (const name of ['.gitignore', 'notes.md', 'review-step-4.md', 'investigator-notes.md', 'SPEC-3.txt', 'old-SPEC-5.md']) writeFileSync(join(c.planDir(id8), name), `# ${name}: not a spec file\n`);
 }
-/** The blank plan of the plugin, made by the UserPromptSubmit row (`cc-hook.mjs plan-file.mjs`) for session SID in `c.proj`. */
+/** The blank plan of the plugin, made by the UserPromptSubmit row (`cc-hook.mjs plan-file.mjs` runs `planFileAnswer`) for session SID in `c.proj`. */
 function makeBlankByRow(c) {
   const payload = { session_id: SID, transcript_path: c.transcript, cwd: c.proj, hook_event_name: 'UserPromptSubmit', prompt: 'hello' };
-  const r = run(c, 'plan-file.mjs', payload);
-  assert.equal(r.status, 0, `the row that makes the blank plan exited ${r.status}: ${r.stderr}`);
+  inCase(c, () => planFileAnswer(translated(payload)));
   assertBlank(c);
 }
-/** The blank plan of the plugin, made by `plan-make.mjs` run in `c.proj`. */
+/** The blank plan of the plugin, made by `plan-make.mjs --id <SID>` run in `c.proj` (the script runs `makeOwnPlan` with the folder it is started in). */
 function makeBlankByCommand(c) {
-  const r = spawnSync(process.execPath, [MAKE, '--id', SID], { encoding: 'utf8', env: envOf(c), cwd: c.proj, timeout: 60000 });
-  assert.equal(r.status, 0, `plan-make.mjs exited ${r.status}: ${r.stderr}`);
+  const r = inCase(c, () => makeOwnPlan(envOf(c), c.proj, ['--id', SID]));
+  assert.equal(r.code, 0, `plan-make.mjs exits ${r.code}: ${r.err}`);
   assertBlank(c);
 }
 function assertBlank(c) {
@@ -161,6 +209,12 @@ const text1NoSpec = (plan) => TEXT_1_NO_SPEC.replace('<plan>', () => plan);
 function assertOneOf(context, texts, label) {
   assert.ok(texts.includes(context), `${label}: the text is not text 1 of the spec.\n  got:    ${JSON.stringify(context)}\n  wanted: ${JSON.stringify(texts.length === 1 ? texts[0] : texts)}`);
 }
+/** `reload` found the plan of case `c` and exactly the spec files `names` (in no set order: the spec gives none). */
+function assertFound(found, c, names, label) {
+  assert.notEqual(found, null, `${label}: reload found no plan`);
+  assert.equal(found.plan, c.planPath(), `${label}: the plan`);
+  assert.deepEqual([...found.specs].sort(), [...names].sort(), `${label}: the spec files`);
+}
 /** Every file and folder under `dir` with the hash of each file: a run that makes, changes or removes anything shows. */
 function snapshot(dir, rel = '') {
   return readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => (e.isDirectory()
@@ -168,194 +222,208 @@ function snapshot(dir, rel = '') {
     : [`${rel}${e.name} ${createHash('sha256').update(readFileSync(join(dir, e.name))).digest('hex')}`]));
 }
 /**
- * `reload` for main prints no byte and makes no file (anywhere under the case's folder: the work folder, the folder the hook is started in,
- * the state, plugin data, config and home folders). Then the control: a filled plan at the place the payload names, and the same payload prints a text naming it.
+ * `reload` for main finds no plan and makes no file (anywhere under the case's folder: the work folder, the folder the hook is started in,
+ * the state, plugin data, config and home folders). Then the control: a filled plan at the place the payload names, and the same payload finds it.
  */
 function assertSilentThenControl(c, label, { beforeControl = () => {} } = {}) {
   const before = snapshot(c.root);
-  const r = run(c, 'reload', sessionStart(c));
-  assertNoByte(r, label);
+  assert.equal(reloadOf(c), null, `${label}: reload found a plan`);
   assert.deepEqual(snapshot(c.root), before, `${label}: the run changed the folder`);
   beforeControl();
-  const control = contextOf(run(c, 'reload', sessionStart(c)), `${label}, control: the same payload with a filled plan in place`);
+  const control = reloadOf(c);
+  assert.ok(control !== null && control.plan === c.planPath(), `${label}, control: the same payload with a filled plan in place finds the plan ${c.planPath()}: ${JSON.stringify(control)}`);
+}
+/** The same as a process: `cc-hook.mjs reload` prints no byte and makes no file; then the control prints a text that names the plan. */
+async function assertSilentThenControlByHook(c, label, { beforeControl = () => {} } = {}) {
+  const before = snapshot(c.root);
+  assertNoByte(await run(c, 'reload', sessionStart(c)), label);
+  assert.deepEqual(snapshot(c.root), before, `${label}: the run changed the folder`);
+  beforeControl();
+  const control = contextOf(await run(c, 'reload', sessionStart(c)), `${label}, control: the same payload with a filled plan in place`);
   assert.ok(control.includes(c.planPath()), `${label}, control: the text does not name the plan ${c.planPath()}: ${JSON.stringify(control)}`);
 }
 
-// ============================== B1: main, a filled plan, spec files beside it ======================================================
+describe('cc-hook.mjs reload and moments, the cases at the same time', { concurrency: true }, () => {
+  // ============================== B1: main, a filled plan, spec files beside it ======================================================
 
-test('B1a reload, main, a filled plan and two spec files, other files beside them: the output is text 1 with the plan\'s full path and both names, as the one additionalContext', () => {
-  const c = mkCase();
-  writePlan(c, { specs: ['SPEC-7.md', 'SPEC-2.md'] });
-  writeNoSpecs(c);
-  const context = contextOf(run(c, 'reload', sessionStart(c)), 'B1a');
-  assertOneOf(context, text1Variants(c.planPath(), ['SPEC-2.md', 'SPEC-7.md']), 'B1a');
-});
+  test('B1a reload, main, a filled plan and two spec files, other files beside them: the output is text 1 with the plan\'s full path and both names, as the one additionalContext', async () => {
+    const c = mkCase();
+    writePlan(c, { specs: ['SPEC-7.md', 'SPEC-2.md'] });
+    writeNoSpecs(c);
+    const context = contextOf(await run(c, 'reload', sessionStart(c)), 'B1a');
+    assertOneOf(context, text1Variants(c.planPath(), ['SPEC-2.md', 'SPEC-7.md']), 'B1a');
+  });
 
-test('B1b reload, main, a filled plan with one spec file, and with three: text 1 names the one name alone, and the three joined by a comma and a blank', () => {
-  const one = mkCase();
-  writePlan(one, { specs: ['SPEC-3.md'] });
-  assertOneOf(contextOf(run(one, 'reload', sessionStart(one)), 'B1b one spec'), text1Variants(one.planPath(), ['SPEC-3.md']), 'B1b one spec');
-  const three = mkCase();
-  writePlan(three, { specs: ['SPEC-9.md', 'SPEC-10.md', 'SPEC-2.md'] });
-  assertOneOf(contextOf(run(three, 'reload', sessionStart(three)), 'B1b three specs'), text1Variants(three.planPath(), ['SPEC-2.md', 'SPEC-9.md', 'SPEC-10.md']), 'B1b three specs');
-});
+  test('B1b reload, main, a filled plan with one spec file, and with three: text 1 names the one name alone, and the three joined by a comma and a blank', async () => {
+    const one = mkCase();
+    writePlan(one, { specs: ['SPEC-3.md'] });
+    const three = mkCase();
+    writePlan(three, { specs: ['SPEC-9.md', 'SPEC-10.md', 'SPEC-2.md'] });
+    const [oneRun, threeRun] = await Promise.all([run(one, 'reload', sessionStart(one)), run(three, 'reload', sessionStart(three))]);
+    assertOneOf(contextOf(oneRun, 'B1b one spec'), text1Variants(one.planPath(), ['SPEC-3.md']), 'B1b one spec');
+    assertOneOf(contextOf(threeRun, 'B1b three specs'), text1Variants(three.planPath(), ['SPEC-2.md', 'SPEC-9.md', 'SPEC-10.md']), 'B1b three specs');
+  });
 
-test('B1c reload, main: the plan and the specs are those of the payload\'s session when other sessions\' plans stand before and after it in plan\\ (the own one made first, so the newest folder is another)', () => {
-  const c = mkCase();
-  writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] });
-  writePlan(c, { id8: OTHER_BEFORE, specs: ['SPEC-1.md', 'SPEC-4.md'] });
-  writePlan(c, { id8: OTHER_AFTER, specs: ['SPEC-5.md', 'SPEC-6.md'] });
-  assertOneOf(contextOf(run(c, 'reload', sessionStart(c)), 'B1c'), text1Variants(c.planPath(), ['SPEC-2.md', 'SPEC-7.md']), 'B1c');
-});
+  test('B1c reload, main: the plan and the specs are those of the payload\'s session when other sessions\' plans stand before and after it in plan\\ (the own one made first, so the newest folder is another)', () => {
+    const c = mkCase();
+    writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] });
+    writePlan(c, { id8: OTHER_BEFORE, specs: ['SPEC-1.md', 'SPEC-4.md'] });
+    writePlan(c, { id8: OTHER_AFTER, specs: ['SPEC-5.md', 'SPEC-6.md'] });
+    assertFound(reloadOf(c), c, ['SPEC-2.md', 'SPEC-7.md'], 'B1c');
+  });
 
-test('B1d reload, main: the plan is looked for in the payload\'s cwd, not in the folder the hook is started in, where a filled plan of the same session stands with other specs', () => {
-  const c = mkCase();
-  writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] });
-  writePlan(c, { base: c.hookCwd, specs: ['SPEC-8.md'] });
-  assertOneOf(contextOf(run(c, 'reload', sessionStart(c)), 'B1d'), text1Variants(c.planPath(), ['SPEC-2.md', 'SPEC-7.md']), 'B1d');
-});
+  test('B1d reload, main: the plan is looked for in the payload\'s cwd, not in the folder the hook is started in, where a filled plan of the same session stands with other specs', () => {
+    const c = mkCase();
+    writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] });
+    writePlan(c, { base: c.hookCwd, specs: ['SPEC-8.md'] });
+    assertFound(reloadOf(c), c, ['SPEC-2.md', 'SPEC-7.md'], 'B1d');
+  });
 
-test('B1e reload, main (M2): a plan whose title line is filled in and whose other template lines are not counts as filled: text 1 with its path and its spec file', () => {
-  const c = mkCase();
-  makeBlankByRow(c);
-  fillTitle(c);
-  writeFileSync(join(c.planDir(), 'SPEC-3.md'), '# SPEC-3.md: a spec\n');
-  assertOneOf(contextOf(run(c, 'reload', sessionStart(c)), 'B1e'), text1Variants(c.planPath(), ['SPEC-3.md']), 'B1e');
-});
+  test('B1e reload, main (M2): a plan whose title line is filled in and whose other template lines are not counts as filled: text 1 with its path and its spec file', () => {
+    const c = mkCase();
+    makeBlankByRow(c);
+    fillTitle(c);
+    writeFileSync(join(c.planDir(), 'SPEC-3.md'), '# SPEC-3.md: a spec\n');
+    assertFound(reloadOf(c), c, ['SPEC-3.md'], 'B1e');
+  });
 
-test('B1f reload, main: text 1 says no word of the skill, of a load or of the 5,000 tokens (R1, R3), and says that the plan and the spec hold over the summary (R5)', () => {
-  const c = mkCase();
-  writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] });
-  const context = contextOf(run(c, 'reload', sessionStart(c)), 'B1f');
-  const prose = context.split(c.planPath()).join('<plan>'); // the path of the case is not part of the words
-  for (const word of [/skill/i, /\bload/i, /5,000/, /tokens/, /re-?execut/i]) assert.doesNotMatch(prose, word, `B1f: the text matches ${word}: ${JSON.stringify(context)}`);
-  assert.ok(context.endsWith('Where the summary above differs from them, they hold.'), `B1f: the last sentence: ${JSON.stringify(context)}`);
-  assert.ok(context.includes(c.planPath()), 'B1f: the plan\'s path');
-});
+  test('B1f reload, main: text 1 says no word of the skill, of a load or of the 5,000 tokens (R1, R3), and says that the plan and the spec hold over the summary (R5)', async () => {
+    const c = mkCase();
+    writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] });
+    const context = contextOf(await run(c, 'reload', sessionStart(c)), 'B1f');
+    const prose = context.split(c.planPath()).join('<plan>'); // the path of the case is not part of the words
+    for (const word of [/skill/i, /\bload/i, /5,000/, /tokens/, /re-?execut/i]) assert.doesNotMatch(prose, word, `B1f: the text matches ${word}: ${JSON.stringify(context)}`);
+    assert.ok(context.endsWith('Where the summary above differs from them, they hold.'), `B1f: the last sentence: ${JSON.stringify(context)}`);
+    assert.ok(context.includes(c.planPath()), 'B1f: the plan\'s path');
+  });
 
-// ============================== B2: main, a filled plan, no spec file beside it ====================================================
+  // ============================== B2: main, a filled plan, no spec file beside it ====================================================
 
-test('B2a reload, main, a filled plan with no spec file, only files that are no spec file beside it: text 1 with the plan\'s path and "no spec stands beside it"', () => {
-  const c = mkCase();
-  writePlan(c);
-  writeNoSpecs(c);
-  const context = contextOf(run(c, 'reload', sessionStart(c)), 'B2a');
-  assert.equal(context, text1NoSpec(c.planPath()), 'B2a');
-});
+  test('B2a reload, main, a filled plan with no spec file, only files that are no spec file beside it: text 1 with the plan\'s path and "no spec stands beside it"', async () => {
+    const c = mkCase();
+    writePlan(c);
+    writeNoSpecs(c);
+    const context = contextOf(await run(c, 'reload', sessionStart(c)), 'B2a');
+    assert.equal(context, text1NoSpec(c.planPath()), 'B2a');
+  });
 
-test('B2b reload, main, a filled plan with no spec file beside it while the plans of other sessions have spec files: "no spec stands beside it"', () => {
-  const c = mkCase();
-  writePlan(c);
-  writePlan(c, { id8: OTHER_BEFORE, specs: ['SPEC-1.md', 'SPEC-4.md'] });
-  writePlan(c, { id8: OTHER_AFTER, specs: ['SPEC-5.md'] });
-  writePlan(c, { base: c.hookCwd, specs: ['SPEC-8.md'] }); // and a spec beside the plan of the folder the hook is started in
-  assert.equal(contextOf(run(c, 'reload', sessionStart(c)), 'B2b'), text1NoSpec(c.planPath()), 'B2b');
-});
+  test('B2b reload, main, a filled plan with no spec file beside it while the plans of other sessions have spec files: "no spec stands beside it"', () => {
+    const c = mkCase();
+    writePlan(c);
+    writePlan(c, { id8: OTHER_BEFORE, specs: ['SPEC-1.md', 'SPEC-4.md'] });
+    writePlan(c, { id8: OTHER_AFTER, specs: ['SPEC-5.md'] });
+    writePlan(c, { base: c.hookCwd, specs: ['SPEC-8.md'] }); // and a spec beside the plan of the folder the hook is started in
+    assertFound(reloadOf(c), c, [], 'B2b');
+  });
 
-// ============================== B3: main, no plan, or the blank plan: no byte, no file =============================================
+  // ============================== B3: main, no plan, or the blank plan: no byte, no file =============================================
 
-test('B3a reload, main, no plan folder at all in the work folder: no byte and no file is made; control: a filled plan there makes the same payload print its path', () => {
-  const c = mkCase();
-  assertSilentThenControl(c, 'B3a', { beforeControl: () => writePlan(c) });
-});
+  test('B3a reload, main, no plan folder at all in the work folder: no byte and no file is made; control: a filled plan there makes the same payload print its path', async () => {
+    const c = mkCase();
+    await assertSilentThenControlByHook(c, 'B3a', { beforeControl: () => writePlan(c) });
+  });
 
-test('B3b reload, main, plan\\ holds only the plans of other sessions (filled, with specs): no byte and no file is made', () => {
-  const c = mkCase();
-  writePlan(c, { id8: OTHER_BEFORE, specs: ['SPEC-1.md'] });
-  writePlan(c, { id8: OTHER_AFTER, specs: ['SPEC-5.md'] });
-  assertSilentThenControl(c, 'B3b', { beforeControl: () => writePlan(c) });
-});
+  test('B3b reload, main, plan\\ holds only the plans of other sessions (filled, with specs): no byte and no file is made', () => {
+    const c = mkCase();
+    writePlan(c, { id8: OTHER_BEFORE, specs: ['SPEC-1.md'] });
+    writePlan(c, { id8: OTHER_AFTER, specs: ['SPEC-5.md'] });
+    assertSilentThenControl(c, 'B3b', { beforeControl: () => writePlan(c) });
+  });
 
-test('B3c reload, main, the session\'s plan folder holds a spec file and no PLAN.md: no byte and no file is made', () => {
-  const c = mkCase();
-  mkdirSync(c.planDir(), { recursive: true });
-  writeFileSync(join(c.planDir(), 'SPEC-2.md'), '# SPEC-2.md: a spec\n');
-  assertSilentThenControl(c, 'B3c', { beforeControl: () => writePlan(c, { specs: ['SPEC-2.md'] }) });
-});
+  test('B3c reload, main, the session\'s plan folder holds a spec file and no PLAN.md: no byte and no file is made', () => {
+    const c = mkCase();
+    mkdirSync(c.planDir(), { recursive: true });
+    writeFileSync(join(c.planDir(), 'SPEC-2.md'), '# SPEC-2.md: a spec\n');
+    assertSilentThenControl(c, 'B3c', { beforeControl: () => writePlan(c, { specs: ['SPEC-2.md'] }) });
+  });
 
-test('B3d reload, main, the blank plan the UserPromptSubmit row made: no byte, the plan file and everything else stay as they were; control: the same plan with its title line filled in makes the payload print', () => {
-  const c = mkCase();
-  makeBlankByRow(c);
-  assertSilentThenControl(c, 'B3d', { beforeControl: () => fillTitle(c) });
-});
+  test('B3d reload, main, the blank plan the UserPromptSubmit row made: no byte, the plan file and everything else stay as they were; control: the same plan with its title line filled in makes the payload print', () => {
+    const c = mkCase();
+    makeBlankByRow(c);
+    assertSilentThenControl(c, 'B3d', { beforeControl: () => fillTitle(c) });
+  });
 
-test('B3e reload, main, the blank plan that plan-make.mjs made: no byte, nothing is made or changed; control: the same plan with its title line filled in makes the payload print', () => {
-  const c = mkCase();
-  makeBlankByCommand(c);
-  assertSilentThenControl(c, 'B3e', { beforeControl: () => fillTitle(c) });
-});
+  test('B3e reload, main, the blank plan that plan-make.mjs made: no byte, nothing is made or changed; control: the same plan with its title line filled in makes the payload print', () => {
+    const c = mkCase();
+    makeBlankByCommand(c);
+    assertSilentThenControl(c, 'B3e', { beforeControl: () => fillTitle(c) });
+  });
 
-test('B3f reload, main, no plan in the payload\'s cwd while a filled plan of the same session stands in the folder the hook is started in: no byte and no file is made', () => {
-  const c = mkCase();
-  writePlan(c, { base: c.hookCwd, specs: ['SPEC-2.md'] });
-  assertSilentThenControl(c, 'B3f', { beforeControl: () => writePlan(c) });
-});
+  test('B3f reload, main, no plan in the payload\'s cwd while a filled plan of the same session stands in the folder the hook is started in: no byte and no file is made', () => {
+    const c = mkCase();
+    writePlan(c, { base: c.hookCwd, specs: ['SPEC-2.md'] });
+    assertSilentThenControl(c, 'B3f', { beforeControl: () => writePlan(c) });
+  });
 
-// ============================== B4: an agent of the plugin: the output of the code before ==========================================
+  // ============================== B4: an agent of the plugin: the output of the code before ==========================================
 
-/** Where the plan of the session stands when an agent compacts: a filled plan with two specs, no plan folder, the blank plan of the row. */
-const PLAN_STATES = {
-  'a filled plan and two spec files beside it': (c) => writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] }),
-  'no plan folder': () => {},
-  'the blank plan': (c) => makeBlankByRow(c),
-};
-/** The record and the `.parent` file of an agent in the plugin data folder, as the timer of the plugin makes them. */
-function writeParent(c, type) {
-  const dir = join(c.data, 'timer', SID);
-  mkdirSync(dir, { recursive: true });
-  const runStart = new Date(Date.now() - 60000).toISOString();
-  writeFileSync(join(dir, `${AGENT}.json`), JSON.stringify({ agentId: AGENT, agentType: `agent-swarm:agent-swarm-${type}`, sessionId: SID, firstStart: runStart, run: 1, runStart, wakes: 0 }));
-  writeFileSync(join(dir, `${AGENT}.parent`), PARENT);
-}
+  /** Where the plan of the session stands when an agent compacts: a filled plan with two specs, no plan folder, the blank plan of the row. */
+  const PLAN_STATES = {
+    'a filled plan and two spec files beside it': (c) => writePlan(c, { specs: ['SPEC-2.md', 'SPEC-7.md'] }),
+    'no plan folder': () => {},
+    'the blank plan': (c) => makeBlankByRow(c),
+  };
+  /** The record and the `.parent` file of an agent in the plugin data folder, as the timer of the plugin makes them. */
+  function writeParent(c, type) {
+    const dir = join(c.data, 'timer', SID);
+    mkdirSync(dir, { recursive: true });
+    const runStart = new Date(Date.now() - 60000).toISOString();
+    writeFileSync(join(dir, `${AGENT}.json`), JSON.stringify({ agentId: AGENT, agentType: `agent-swarm:agent-swarm-${type}`, sessionId: SID, firstStart: runStart, run: 1, runStart, wakes: 0 }));
+    writeFileSync(join(dir, `${AGENT}.parent`), PARENT);
+  }
 
-test('B4a reload, a lead (and a designer) with no caller known: the output is the one of the code before, for a filled plan with specs, for no plan folder and for the blank plan', () => {
-  for (const type of ['lead', 'designer']) {
-    for (const [state, setup] of Object.entries(PLAN_STATES)) {
+  test('B4a reload, a lead (and a designer) with no caller known: the output is the one of the code before, for a filled plan with specs, for no plan folder and for the blank plan', async () => {
+    await Promise.all(['lead', 'designer'].flatMap((type) => Object.entries(PLAN_STATES).map(async ([state, setup]) => {
       const c = mkCase();
       setup(c);
-      assert.equal(contextOf(run(c, 'reload', agentStart(c, type)), `B4a ${type}, ${state}`), AGENT_TEXT_BEFORE, `B4a ${type}, ${state}`);
-    }
-  }
-});
+      assert.equal(contextOf(await run(c, 'reload', agentStart(c, type)), `B4a ${type}, ${state}`), AGENT_TEXT_BEFORE, `B4a ${type}, ${state}`);
+    })));
+  });
 
-test('B4b reload, a lead and a designer whose caller is in the plugin data folder: the text of the code before, one newline and the caller line, for a filled plan with specs and for no plan folder', () => {
-  for (const type of ['lead', 'designer']) {
-    for (const state of ['a filled plan and two spec files beside it', 'no plan folder']) {
+  test('B4b reload, a lead and a designer whose caller is in the plugin data folder: the text of the code before, one newline and the caller line, for a filled plan with specs and for no plan folder', async () => {
+    await Promise.all(['lead', 'designer'].flatMap((type) => ['a filled plan and two spec files beside it', 'no plan folder'].map(async (state) => {
       const c = mkCase();
       PLAN_STATES[state](c);
       writeParent(c, type);
-      assert.equal(contextOf(run(c, 'reload', agentStart(c, type)), `B4b ${type}, ${state}`), `${AGENT_TEXT_BEFORE}\n${CALLER_LINE_BEFORE}`, `B4b ${type}, ${state}`);
+      assert.equal(contextOf(await run(c, 'reload', agentStart(c, type)), `B4b ${type}, ${state}`), `${AGENT_TEXT_BEFORE}\n${CALLER_LINE_BEFORE}`, `B4b ${type}, ${state}`);
+    })));
+  });
+
+  test('B4c reload, a reviewer, a filled plan with specs beside it: the caller line alone with a caller known (as before), no byte with none (as before)', async () => {
+    const known = mkCase();
+    PLAN_STATES['a filled plan and two spec files beside it'](known);
+    writeParent(known, 'reviewer');
+    const unknown = mkCase();
+    PLAN_STATES['a filled plan and two spec files beside it'](unknown);
+    const [knownRun, unknownRun] = await Promise.all([run(known, 'reload', agentStart(known, 'reviewer')), run(unknown, 'reload', agentStart(unknown, 'reviewer'))]);
+    assert.equal(contextOf(knownRun, 'B4c, caller known'), CALLER_LINE_BEFORE, 'B4c, caller known');
+    assertNoByte(unknownRun, 'B4c, no caller known');
+  });
+
+  // ============================== B5: moments ===========================================================================================
+
+  const SOURCES = ['startup', 'resume', 'clear', 'compact', 'fork'];
+  // B5a and B5b read the same five runs of `moments` (one per source, in one case folder, at the same time): the runs start when the first of the two asks.
+  let momentsRuns;
+  const momentsContexts = () => {
+    momentsRuns ??= (() => {
+      const c = mkCase();
+      return Promise.all(SOURCES.map(async (source) => ({ source, context: contextOf(await run(c, 'moments', sessionStart(c, { source })), `B5 ${source}`) })));
+    })();
+    return momentsRuns;
+  };
+
+  test('B5a moments, main, each source: the output holds no "compacted", and its line 4 is text 2', async () => {
+    assert.ok(MOMENTS_BEFORE.includes(MOMENTS_LINE_BEFORE), 'the fixture: the text before holds the old line 4');
+    for (const { source, context } of await momentsContexts()) {
+      assert.doesNotMatch(context, /compacted/i, `B5a ${source}: the output holds "compacted"`);
+      assert.equal(context.split('\n')[3], MOMENTS_LINE_AFTER, `B5a ${source}: line 4 of the text`);
     }
-  }
-});
+  });
 
-test('B4c reload, a reviewer, a filled plan with specs beside it: the caller line alone with a caller known (as before), no byte with none (as before)', () => {
-  const known = mkCase();
-  PLAN_STATES['a filled plan and two spec files beside it'](known);
-  writeParent(known, 'reviewer');
-  assert.equal(contextOf(run(known, 'reload', agentStart(known, 'reviewer')), 'B4c, caller known'), CALLER_LINE_BEFORE, 'B4c, caller known');
-  const unknown = mkCase();
-  PLAN_STATES['a filled plan and two spec files beside it'](unknown);
-  assertNoByte(run(unknown, 'reload', agentStart(unknown, 'reviewer')), 'B4c, no caller known');
-});
-
-// ============================== B5: moments ===========================================================================================
-
-const SOURCES = ['startup', 'resume', 'clear', 'compact', 'fork'];
-
-test('B5a moments, main, each source: the output holds no "compacted", and its line 4 is text 2', () => {
-  assert.ok(MOMENTS_BEFORE.includes(MOMENTS_LINE_BEFORE), 'the fixture: the text before holds the old line 4');
-  const c = mkCase();
-  for (const source of SOURCES) {
-    const context = contextOf(run(c, 'moments', sessionStart(c, { source })), `B5a ${source}`);
-    assert.doesNotMatch(context, /compacted/i, `B5a ${source}: the output holds "compacted"`);
-    assert.equal(context.split('\n')[3], MOMENTS_LINE_AFTER, `B5a ${source}: line 4 of the text`);
-  }
-});
-
-test('B5b moments, main, each source: the text is the one of the code before with line 4 replaced by text 2 and no other change (the lines around it, the closing line of the timer\'s minutes)', () => {
-  const expected = MOMENTS_BEFORE.replace(MOMENTS_LINE_BEFORE, MOMENTS_LINE_AFTER);
-  assert.notEqual(expected, MOMENTS_BEFORE, 'the fixture: the replacement changed the text');
-  const c = mkCase();
-  for (const source of SOURCES) assert.equal(contextOf(run(c, 'moments', sessionStart(c, { source })), `B5b ${source}`), expected, `B5b ${source}`);
+  test('B5b moments, main, each source: the text is the one of the code before with line 4 replaced by text 2 and no other change (the lines around it, the closing line of the timer\'s minutes)', async () => {
+    const expected = MOMENTS_BEFORE.replace(MOMENTS_LINE_BEFORE, MOMENTS_LINE_AFTER);
+    assert.notEqual(expected, MOMENTS_BEFORE, 'the fixture: the replacement changed the text');
+    for (const { source, context } of await momentsContexts()) assert.equal(context, expected, `B5b ${source}`);
+  });
 });

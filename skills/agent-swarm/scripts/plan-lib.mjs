@@ -39,7 +39,8 @@
 // The command gets no payload: it takes Claude Code's form when DSH_SESSION_ID is not set and CLAUDECODE is `1`.
 // State: one JSON-lines file per session under <user home>\.agent-swarm\state\, outside the skill's folder
 // (PLAN_FILE_STATE_DIR moves it for the tests); the clock
-// is PLAN_FILE_NOW (an ISO time) when set, for the tests.
+// is PLAN_FILE_NOW (an ISO time) when set, for the tests. PLAN_FILE_CLOCK=node makes the local time node's own, with no
+// powershell.exe start, for the tests that do not check Windows's time.
 // Local time: shown as `yyyy-mm-dd hh:mm` and equal to `Get-Date -Format "yyyy-MM-dd HH:mm"`. Node's own local time
 // is not used on Windows: its bundled tz data (ICU) can hold a rule for the PC's zone that Windows does not
 // hold yet (a zone that dropped daylight time), so node can show the local time one hour
@@ -163,7 +164,7 @@ export const powershellStarts = () => starts;
  */
 export function localTimes(dates) {
   if (dates.length === 0) return [];
-  if (process.platform !== 'win32') return dates.map(nodeLocal);
+  if (process.platform !== 'win32' || process.env.PLAN_FILE_CLOCK === 'node') return dates.map(nodeLocal);
   starts++;
   const ms = dates.map((d) => Math.trunc(d.getTime()));
   const script = `$ErrorActionPreference = 'Stop'; foreach ($ms in @(${ms.join(',')})) { `

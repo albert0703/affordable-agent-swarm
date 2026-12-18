@@ -4,25 +4,32 @@
 // set, for both variables. With none of the three the command ends with exit code 1 and a message that names the three. The value of
 // CLAUDE_CODE_SESSION_ID gets no check of its own: `session-` and the value go through the check of an id that `--id` and
 // DSH_SESSION_ID have, ^(session-)?([0-9a-f]{8}).
-// Each test runs the command in a folder under the temp folder made per test, with a temp state folder (PLAN_FILE_STATE_DIR) and a
-// fixed clock (PLAN_FILE_NOW). A run gets exactly the variables the test names: DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID are
-// removed from the copy of the environment first, since a run inside a Claude Code session (or a DSH session) has them set.
+// Each test runs the command in a folder under the temp folder made per test, with a temp state folder (PLAN_FILE_STATE_DIR), a
+// fixed clock (PLAN_FILE_NOW) and node's own local time (PLAN_FILE_CLOCK=node: no powershell.exe is started to read it; no test
+// of this file reads the time of Windows). A run gets exactly the variables the test names: DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID
+// are removed from the copy of the environment first, since a run inside a Claude Code session (or a DSH session) has them set.
 // The ids of the tests differ in their first 8 characters, so a plan folder tells which source gave the id.
 // Cases that hold on the code before the change too (the command read no CLAUDE_CODE_SESSION_ID then): `--id goes before both
 // variables` and `DSH_SESSION_ID goes before CLAUDE_CODE_SESSION_ID`; they are `keeps` rows of the order, and the other tests of this
 // file fail on that code.
+// A case that checks which plan the command makes calls makeOwnPlan of ../plan-lib.mjs in the test (`makeIn`), the function that
+// plan-make.mjs runs. Two tests start plan-make.mjs as a process (`make`, in a working folder of its own, which a worker thread
+// cannot have): `CLAUDE_CODE_SESSION_ID alone` (its stdout line and exit code 0) and `none of the three` (its exit code 1 and its line on
+// stderr). The tests are collected and run at the end of the file in one suite that runs them at the same time.
 // Run: node --test tests\plan-make-id.test.mjs
-import { test, after } from 'node:test';
+import { test as nodeTest, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeOwnPlan } from '../plan-lib.mjs';
 
 const CH = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MAKE = join(CH, 'plan-make.mjs');
 const NOW = '2026-12-03T16:53:00.000Z';
+const TEST_SETTINGS = { PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node' };
 
 // Four ids with four different first 8 characters (the plan folders): the value of `--id`, the value of DSH_SESSION_ID (the form
 // of the human's session and a bare uuid, as a called session has it under DSH), and the bare uuid of CLAUDE_CODE_SESSION_ID.
@@ -49,15 +56,49 @@ function mkWork() {
 }
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
 
-/** The command, started in `w.cwd` with `args`. `dsh` and `cc` are the values of DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID; undefined: the variable is not in the environment; '' : it is there with an empty text. */
-function make(w, { args = [], dsh, cc } = {}) {
-  const env = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW };
-  delete env.DSH_SESSION_ID;
-  delete env.CLAUDE_CODE_SESSION_ID;
-  delete env.CLAUDECODE; // a run inside a Claude Code session has it: with DSH_SESSION_ID not set it picks Claude Code's text, and these tests hold DSH's
+/** The tests are collected here and run together at the end of the file (a suite that runs them at the same time). */
+const cases = [];
+const test = (name, fn) => cases.push([name, fn]);
+
+/** The variables of a run: only those the test names, as the command gets them. `dsh` and `cc` are the values of DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID; undefined: the variable is not in the environment; '' : it is there with an empty text. CLAUDECODE is not there: a run inside a Claude Code session has it, and with DSH_SESSION_ID not set it picks Claude Code's text, and these tests hold DSH's. */
+function idVariables({ dsh, cc }) {
+  const env = {};
   if (dsh !== undefined) env.DSH_SESSION_ID = dsh;
   if (cc !== undefined) env.CLAUDE_CODE_SESSION_ID = cc;
-  return spawnSync(process.execPath, [MAKE, ...args], { cwd: w.cwd, env, encoding: 'utf8' });
+  return env;
+}
+
+/** The command, started as a process in `w.cwd` with `args`: { status, stdout, stderr } (a promise). */
+function make(w, { args = [], dsh, cc } = {}) {
+  const env = { ...process.env, PLAN_FILE_STATE_DIR: w.state, ...TEST_SETTINGS };
+  delete env.DSH_SESSION_ID;
+  delete env.CLAUDE_CODE_SESSION_ID;
+  delete env.CLAUDECODE;
+  Object.assign(env, idVariables({ dsh, cc }));
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [MAKE, ...args], { cwd: w.cwd, env, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number') reject(error);
+      else resolve({ status: error ? error.code : 0, stdout, stderr });
+    });
+  });
+}
+
+/**
+ * The same run, as the call that plan-make.mjs makes: makeOwnPlan(variables, cwd, args) in this process, with the state folder, the
+ * clock and the local time set in this process's environment for the length of the call (a call that gives no chance to another
+ * test: it starts no process and waits for nothing). Returns what plan-make.mjs prints and exits with, in the form of `make`:
+ * `out` lines and a line end, `err` and a line end, the code.
+ */
+function makeIn(w, { args = [], dsh, cc } = {}) {
+  const set = { PLAN_FILE_STATE_DIR: w.state, ...TEST_SETTINGS };
+  const had = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, set);
+  try {
+    const r = makeOwnPlan(idVariables({ dsh, cc }), w.cwd, args);
+    return { status: r.code, stdout: r.out.length > 0 ? `${r.out.join('\n')}\n` : '', stderr: r.err ? `${r.err}\n` : '' };
+  } finally {
+    for (const [k, v] of Object.entries(had)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 }
 
 const planFolders = (w) => readdirSync(join(w.cwd, 'plan')).sort();
@@ -85,36 +126,29 @@ function assertFailed(w, r, label) {
 function assertNamesThree(r, label) {
   for (const name of NAMES_OF_THREE) assert.ok(r.stderr.includes(name), `${label}: the message names ${name}: ${r.stderr}`);
 }
-/** A variable that a test sets to an empty text reaches the command as an empty text (not dropped by the platform): the precondition of the two tests of an empty value. */
-function assertEmptyVariablesReachTheChild() {
-  const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify([process.env.DSH_SESSION_ID, process.env.CLAUDE_CODE_SESSION_ID]))'],
-    { env: { ...process.env, DSH_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: '' }, encoding: 'utf8' });
-  assert.equal(r.stdout, '["",""]');
-}
-
 // ---- the order of the sources ---------------------------------------------------------------------------------------
 
 test('order, holds on the code before the change too: `--id` goes before DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID: all three set, `--id` with the variable of Claude Code alone (a called agent: its agent id against the main session\'s uuid), `--id` with DSH_SESSION_ID alone', () => {
   const all = mkWork();
-  assertMade(all, make(all, { args: ['--id', AGENT_ID], dsh: DSH_ID, cc: CC_UUID }), AGENT8, AGENT_ID, '--id, DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID set');
+  assertMade(all, makeIn(all, { args: ['--id', AGENT_ID], dsh: DSH_ID, cc: CC_UUID }), AGENT8, AGENT_ID, '--id, DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID set');
   const agent = mkWork();
-  assertMade(agent, make(agent, { args: ['--id', AGENT_ID], cc: CC_UUID }), AGENT8, AGENT_ID, '--id and CLAUDE_CODE_SESSION_ID set');
+  assertMade(agent, makeIn(agent, { args: ['--id', AGENT_ID], cc: CC_UUID }), AGENT8, AGENT_ID, '--id and CLAUDE_CODE_SESSION_ID set');
   const dshOnly = mkWork();
-  assertMade(dshOnly, make(dshOnly, { args: ['--id', AGENT_ID], dsh: DSH_ID }), AGENT8, AGENT_ID, '--id and DSH_SESSION_ID set');
+  assertMade(dshOnly, makeIn(dshOnly, { args: ['--id', AGENT_ID], dsh: DSH_ID }), AGENT8, AGENT_ID, '--id and DSH_SESSION_ID set');
 });
 
 test('order, holds on the code before the change too: DSH_SESSION_ID goes before CLAUDE_CODE_SESSION_ID, for the form of the human\'s session and for a bare uuid', () => {
   const human = mkWork();
-  assertMade(human, make(human, { dsh: DSH_ID, cc: CC_UUID }), DSH8, DSH_ID, 'DSH_SESSION_ID session-<uuid> and CLAUDE_CODE_SESSION_ID set');
+  assertMade(human, makeIn(human, { dsh: DSH_ID, cc: CC_UUID }), DSH8, DSH_ID, 'DSH_SESSION_ID session-<uuid> and CLAUDE_CODE_SESSION_ID set');
   const bare = mkWork();
-  assertMade(bare, make(bare, { dsh: DSH_BARE, cc: CC_UUID }), DSH_BARE8, DSH_BARE, 'DSH_SESSION_ID a bare uuid and CLAUDE_CODE_SESSION_ID set');
+  assertMade(bare, makeIn(bare, { dsh: DSH_BARE, cc: CC_UUID }), DSH_BARE8, DSH_BARE, 'DSH_SESSION_ID a bare uuid and CLAUDE_CODE_SESSION_ID set');
 });
 
 // ---- CLAUDE_CODE_SESSION_ID alone -----------------------------------------------------------------------------------
 
-test('CLAUDE_CODE_SESSION_ID alone, a bare uuid: the plan is the one of session-<uuid>, in the folder of the uuid\'s first 8 characters, and its Holder line has session-<uuid>', () => {
+test('CLAUDE_CODE_SESSION_ID alone, a bare uuid: the plan is the one of session-<uuid>, in the folder of the uuid\'s first 8 characters, and its Holder line has session-<uuid>', async () => {
   const w = mkWork();
-  const r = make(w, { cc: CC_UUID });
+  const r = await make(w, { cc: CC_UUID });
   assert.equal(r.status, 0, `exit ${r.status}: ${r.stderr}`);
   assert.deepEqual(planFolders(w), [CC8], 'the folder is named by the first 8 characters of the uuid');
   assert.equal(r.stdout, `Plan of this session: ${planFile(w, CC8)} (made now).\n`);
@@ -126,7 +160,7 @@ test('CLAUDE_CODE_SESSION_ID alone, a bare uuid: the plan is the one of session-
 test('CLAUDE_CODE_SESSION_ID has no check of its own: a value that starts with 8 lowercase hex characters and is no uuid (a char short, a non-hex last char) still makes the plan of that folder', () => {
   for (const value of ['7c3f9e12-5b4a-4d8e-9a61-2f0c8d3b5e4', '7c3f9e12-5b4a-4d8e-9a61-2f0c8d3b5e4g']) {
     const w = mkWork();
-    const r = make(w, { cc: value });
+    const r = makeIn(w, { cc: value });
     assert.equal(r.status, 0, `${value}: exit ${r.status}: ${r.stderr}`);
     assert.deepEqual(planFolders(w), [CC8], value);
     assert.equal(holderOf(w, CC8), `session-${value}`, value);
@@ -136,25 +170,23 @@ test('CLAUDE_CODE_SESSION_ID has no check of its own: a value that starts with 8
 test('CLAUDE_CODE_SESSION_ID a value that does not start with 8 lowercase hex characters: exit code 1, no plan; a uuid in the same variable makes the plan (so the value is read, not ignored)', () => {
   for (const value of ['not-a-uuid', 'zzzzzzzz-5b4a-4d8e-9a61-2f0c8d3b5e47', 'a1b2c3']) {
     const w = mkWork();
-    assertFailed(w, make(w, { cc: value }), `CLAUDE_CODE_SESSION_ID=${value}`);
+    assertFailed(w, makeIn(w, { cc: value }), `CLAUDE_CODE_SESSION_ID=${value}`);
   }
   const control = mkWork();
-  assertMade(control, make(control, { cc: CC_UUID }), CC8, `session-${CC_UUID}`, 'control: CLAUDE_CODE_SESSION_ID a uuid');
+  assertMade(control, makeIn(control, { cc: CC_UUID }), CC8, `session-${CC_UUID}`, 'control: CLAUDE_CODE_SESSION_ID a uuid');
 });
 
 // ---- an empty variable counts as not set ----------------------------------------------------------------------------
 
 test('an empty DSH_SESSION_ID counts as not set: with CLAUDE_CODE_SESSION_ID a uuid, the plan is the one of session-<uuid>', () => {
-  assertEmptyVariablesReachTheChild();
   const w = mkWork();
-  assertMade(w, make(w, { dsh: '', cc: CC_UUID }), CC8, `session-${CC_UUID}`, 'DSH_SESSION_ID empty, CLAUDE_CODE_SESSION_ID a uuid');
+  assertMade(w, makeIn(w, { dsh: '', cc: CC_UUID }), CC8, `session-${CC_UUID}`, 'DSH_SESSION_ID empty, CLAUDE_CODE_SESSION_ID a uuid');
 });
 
 test('an empty CLAUDE_CODE_SESSION_ID counts as not set: alone, and with an empty DSH_SESSION_ID, it is "none of the three" (exit code 1, the three names), not the id `session-`', () => {
-  assertEmptyVariablesReachTheChild();
   for (const [label, vars] of [['CLAUDE_CODE_SESSION_ID empty', { cc: '' }], ['both empty', { dsh: '', cc: '' }]]) {
     const w = mkWork();
-    const r = make(w, vars);
+    const r = makeIn(w, vars);
     assertFailed(w, r, label);
     assertNamesThree(r, label);
   }
@@ -162,10 +194,16 @@ test('an empty CLAUDE_CODE_SESSION_ID counts as not set: alone, and with an empt
 
 // ---- none of the three ----------------------------------------------------------------------------------------------
 
-test('none of the three: exit code 1 as today (nothing on stdout, one line on stderr, no plan folder, no errors.log), and the message names `--id`, DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID', () => {
+test('none of the three: exit code 1 as today (nothing on stdout, one line on stderr, no plan folder, no errors.log), and the message names `--id`, DSH_SESSION_ID and CLAUDE_CODE_SESSION_ID', async () => {
   const w = mkWork();
-  const r = make(w);
+  const r = await make(w);
   assertFailed(w, r, 'none of the three');
   assert.ok(!existsSync(join(w.state, 'errors.log')), 'no line in errors.log');
   assertNamesThree(r, 'none of the three');
+});
+
+// ---- the tests run at the same time ---------------------------------------------------------------------------------------
+
+describe('plan-make.mjs, the session id', { concurrency: true }, () => {
+  for (const [name, fn] of cases) nodeTest(name, fn);
 });

@@ -1,18 +1,23 @@
 // Tests for ../plan-dispatch.mjs (hook B, PreToolUse on `subagent`), rows T18-T26, T42, T43 and T52 of
 // the spec of the plan hooks (the rows of hook A, the command and the bridge form are in plan-file.test.mjs).
-// Each test spawns the hook with a payload on stdin, as the Claude Code hooks bridge sends it, in a folder under the
-// temp folder made per test: `cwd`, and the state folder PLAN_FILE_STATE_DIR. The clock is PLAN_FILE_NOW.
+// A payload is the one the Claude Code hooks bridge sends, in a folder under the temp folder made per test: `cwd`, and the
+// state folder PLAN_FILE_STATE_DIR. The clock is PLAN_FILE_NOW. `run` calls planDispatchAnswer, the function the hook script
+// runs, in this process with the variables set around the call, PLAN_FILE_CLOCK=node among them: the local time written into a
+// made plan and a `made` record is node's (`nodeLocal`), and no powershell.exe starts. Two tests start plan-dispatch.mjs as a
+// process (`runProc`): T18, for the payload on stdin, the deny on stdout, exit 0 and Windows's local time (PLAN_FILE_CLOCK is
+// not set; `winLocal` reads the time from powershell.exe), and T26, for stdin that is no JSON.
 // Changed for the rule of spec M1 (no plan hook reads `<cwd>\plan\hooks-on`): the folders the
 // tests work in carry no `plan\hooks-on`; the tests named `no switch` hold the rule: the file, and a line `except <id8>` in it, change nothing.
 // Run: node --test tests\plan-dispatch.test.mjs
-import { test, after } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { planDispatchAnswer, takeNotes } from '../plan-lib.mjs';
 
 const CH = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK_B = join(CH, 'plan-dispatch.mjs');
@@ -71,16 +76,35 @@ const records = (w, sid) => {
   const f = join(w.state, `${sid}.jsonl`);
   return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 };
+/** `file` started with `args` and `input` on stdin: a promise of `{ status, stdout, stderr }`, so that processes run at the same time. */
+function spawnAsync(file, args, { input, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { env, windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; });
+    child.stdin.on('error', () => {});
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.stdin.end(input ?? '');
+  });
+}
 const localCache = new Map();
+/** A promise of Windows's local time of the ISO time `iso` as `yyyy-mm-dd hh:mm`, read from powershell.exe (the text plan-dispatch.mjs writes when PLAN_FILE_CLOCK is not set). */
 function winLocal(iso) {
   if (!localCache.has(iso)) {
-    const r = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+    localCache.set(iso, spawnAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
       `[DateTime]::Parse('${iso}', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)`
-      + ".ToLocalTime().ToString('yyyy-MM-dd HH:mm')"], { encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    localCache.set(iso, r.stdout.trim());
+      + ".ToLocalTime().ToString('yyyy-MM-dd HH:mm')"]).then((r) => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); }));
   }
   return localCache.get(iso);
+}
+const p2 = (n) => String(n).padStart(2, '0');
+/** Node's own local time of the ISO time `iso` as `yyyy-mm-dd hh:mm`: the text a plan and a `made` record hold when PLAN_FILE_CLOCK is `node`. */
+function nodeLocal(iso) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 const filledTemplate = (sid, time) => TEMPLATE.replace('{session}', sid).replace('{time}', time).replace('{spec-template}', SPEC_TEMPLATE_PATH);
 
@@ -88,11 +112,31 @@ const pre = (sid, w, toolInput = {}, extra = {}) => ({
   session_id: sid, transcript_path: '', hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: toolInput,
   tool_use_id: 'call-1', cwd: w.cwd, ...extra,
 });
-function run(payload, w, { raw, env = {} } = {}) {
-  const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, ...env };
-  const r = spawnSync(process.execPath, [HOOK_B], { input: raw !== undefined ? raw : JSON.stringify(payload), env: e, encoding: 'utf8' });
+/** plan-dispatch.mjs started as a process with `payload` (or the text `raw`) on stdin: exit 0 asserted. Windows's local time: PLAN_FILE_CLOCK is removed. */
+async function runProc(payload, w, { raw } = {}) {
+  const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW };
+  delete e.PLAN_FILE_CLOCK;
+  const r = await spawnAsync(process.execPath, [HOOK_B], { input: raw !== undefined ? raw : JSON.stringify(payload), env: e });
   assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr}`);
   return r;
+}
+/**
+ * The answer of hook B for `payload`, as `{ stdout }` (the text the script prints, '' for no byte): planDispatchAnswer called in this
+ * process, with PLAN_FILE_STATE_DIR, PLAN_FILE_NOW and PLAN_FILE_CLOCK=node set for the call and put back after it. The payload goes
+ * through JSON as it does on stdin. An error is thrown here, where the script logs it and prints no byte.
+ */
+function run(payload, w) {
+  const keys = ['PLAN_FILE_STATE_DIR', 'PLAN_FILE_NOW', 'PLAN_FILE_CLOCK'];
+  const saved = keys.map((k) => process.env[k]);
+  process.env.PLAN_FILE_STATE_DIR = w.state;
+  process.env.PLAN_FILE_NOW = NOW;
+  process.env.PLAN_FILE_CLOCK = 'node';
+  try {
+    return { stdout: planDispatchAnswer(JSON.parse(JSON.stringify(payload))) ?? '' };
+  } finally {
+    takeNotes();
+    keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
+  }
 }
 const denyOf = (r) => {
   assert.notEqual(r.stdout, '', 'the hook printed no deny');
@@ -145,17 +189,31 @@ const heldPlan = () => planText({ tail: stepBlock(1, ['implementer', 'reviewer']
 
 // ---- R1 ------------------------------------------------------------------------------------------------------------
 
-test('T18: B, tool_name subagent, no plan: a deny with R1; PLAN.md is made, with the path of spec-template.md in its header, beside a .gitignore and no spec file; a made record with no specHash', () => {
-  const w = mkWork();
-  const reason = denyOf(run(pre(SID, w, IMPLEMENTER), w));
-  assert.equal(reason, expectedR1(w, ID8));
-  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)));
-  assert.ok(readFileSync(planFile(w, ID8), 'utf8').includes(`written by ${SPEC_TEMPLATE_PATH}.`));
-  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], 'no spec file is made');
-  const recs = records(w, SID);
-  assert.equal(recs.length, 1);
-  assert.deepEqual(recs[0], {
-    event: 'made', time: NOW, local: winLocal(NOW), cwd: w.cwd, hash: sha(readFileSync(planFile(w, ID8))),
+// T18 and T26 start plan-dispatch.mjs as a process (stdin, stdout, exit code, Windows's local time); they share no folder and set no
+// variable of this process, so they run at the same time. (T26, the row of the errors, stands here for that.)
+describe('plan-dispatch.mjs as a process', { concurrency: true }, () => {
+  test('T18: B, tool_name subagent, no plan: a deny with R1; PLAN.md is made, with the path of spec-template.md in its header, beside a .gitignore and no spec file; a made record with no specHash', async () => {
+    const w = mkWork();
+    const [r, local] = await Promise.all([runProc(pre(SID, w, IMPLEMENTER), w), winLocal(NOW)]);
+    const reason = denyOf(r);
+    assert.equal(reason, expectedR1(w, ID8));
+    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, local));
+    assert.ok(readFileSync(planFile(w, ID8), 'utf8').includes(`written by ${SPEC_TEMPLATE_PATH}.`));
+    assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], 'no spec file is made');
+    const recs = records(w, SID);
+    assert.equal(recs.length, 1);
+    assert.deepEqual(recs[0], {
+      event: 'made', time: NOW, local, cwd: w.cwd, hash: sha(readFileSync(planFile(w, ID8))),
+    });
+  });
+
+  test('T26: B, stdin that is no JSON: exit 0, no stdout, a line in errors.log', async () => {
+    const w = mkWork();
+    const r = await runProc(null, w, { raw: '{"session_id": nope' });
+    assert.equal(r.stdout, '');
+    const log = readFileSync(join(w.state, 'errors.log'), 'utf8').trim().split('\n');
+    assert.equal(log.length, 1);
+    assert.match(log[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z plan-dispatch\.mjs - .+/);
   });
 });
 
@@ -166,7 +224,7 @@ test('T19: B, no plan, the state\'s last record is made (the session removed its
   writeFileSync(join(w.state, `${SID}.jsonl`), `${JSON.stringify(old)}\n`);
   const reason = denyOf(run(pre(SID, w, IMPLEMENTER), w));
   assert.equal(reason, expectedR1(w, ID8));
-  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)));
+  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW)));
   assert.deepEqual(records(w, SID).map((r) => r.event), ['made', 'made']);
 });
 
@@ -254,15 +312,6 @@ test('T25: B, tool_name pwsh; bare-uuid id with no plan folder: no stdout, 2 tim
   // Control: the same session in the same kind of folder, calling the tool `subagent`, is refused (and its plan made).
   const c = mkWork();
   assert.equal(denyOf(run(pre(SID, c, IMPLEMENTER), c)), expectedR1(c, ID8), 'control: tool_name subagent');
-});
-
-test('T26: B, stdin that is no JSON: exit 0, no stdout, a line in errors.log', () => {
-  const w = mkWork();
-  const r = run(null, w, { raw: '{"session_id": nope' });
-  assert.equal(r.stdout, '');
-  const log = readFileSync(join(w.state, 'errors.log'), 'utf8').trim().split('\n');
-  assert.equal(log.length, 1);
-  assert.match(log[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z plan-dispatch\.mjs - .+/);
 });
 
 // ---- beyond the rows -----------------------------------------------------------------------------------------------
@@ -400,10 +449,10 @@ test('no switch b1: B, a session the human talks to with no plan file: PLAN.md i
     const reason = denyOf(run(pre(SID, w, IMPLEMENTER), w));
     assert.equal(reason, expectedR1(w, ID8), label);
     const made = readFileSync(planFile(w, ID8), 'utf8');
-    assert.equal(made, filledTemplate(SID, winLocal(NOW)), `PLAN.md is the template with its fields filled: ${label}`);
+    assert.equal(made, filledTemplate(SID, nodeLocal(NOW)), `PLAN.md is the template with its fields filled: ${label}`);
     assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], `PLAN.md and its .gitignore: ${label}`);
     assert.deepEqual(planFolders(w), [ID8], `one plan folder: ${label}`);
-    assert.deepEqual(records(w, SID), [{ event: 'made', time: NOW, local: winLocal(NOW), cwd: w.cwd, hash: sha(made) }], label);
+    assert.deepEqual(records(w, SID), [{ event: 'made', time: NOW, local: nodeLocal(NOW), cwd: w.cwd, hash: sha(made) }], label);
     assert.equal(denyOf(run(pre(SID, w, IMPLEMENTER), w)), expectedR1(w, ID8), `again: ${label}`);
     assert.equal(readFileSync(planFile(w, ID8), 'utf8'), made, `the file is as made: ${label}`);
     assert.equal(records(w, SID).length, 1, `no second made record: ${label}`);

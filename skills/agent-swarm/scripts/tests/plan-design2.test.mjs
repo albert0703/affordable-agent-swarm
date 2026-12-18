@@ -1,8 +1,11 @@
 // Tests of the plan and spec files of a session (a spec file SPEC-<id>.md per step beside PLAN.md; R1 by the Steps table; the
 // checks of plan-write.mjs, K1 to K10 and P4 (K11 to K15 have their tests in plan-reason.test.mjs); the making of PLAN.md by hook A, hook B and the command), written from
 // the install spec of the plan hooks and ported from the tests of the install before it. The
-// cases read the library in this process (the dispatch decisions with planDispatchAnswer, the writes with writeItems); the
-// hook runs spawn the entry files, as the bridge does.
+// cases read the library in this process (the dispatch decisions with planDispatchAnswer, the writes with writeItems, the hook runs
+// with planFileAnswer, planDispatchAnswer and planWriteAnswer, the functions the three scripts run, through runEntry); the cases of the
+// last suite spawn the entry files and the command as processes, as the bridge does, for what only a process shows. A run that makes a
+// plan takes the local time of its made record from node (PLAN_FILE_CLOCK=node, no powershell.exe start); the one case that checks
+// Windows's time (hook A makes the plan, in the last suite) runs with no such setting.
 // The catch tests are named `R1 catch`, `R2 catch`, `R2 catch (count)`, `K1 catch` to `K10 catch`, `P4 catch`,
 // `placeholder catch`, `fixture catch`, `hook A file making catch` and `hook B file making catch`: each guards one condition
 // of plan-lib.mjs, and fails on a copy of this folder where that condition is removed or flipped.
@@ -24,9 +27,9 @@
 // that hook A, hook B, the command or makePlan makes holds PLAN.md and `.gitignore`, so those tests list both; a plan a test puts in with `put`
 // is a folder of the install before this change and holds PLAN.md alone. The tests named `makePlan .gitignore catch` guard the making.
 // Run: node --test tests\plan-design2.test.mjs
-import { test, after } from 'node:test';
+import { test, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync, statSync } from 'node:fs';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -34,7 +37,7 @@ import { join, dirname, isAbsolute, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   p4Items, writeItems, writtenKind, specIds, stepRowsOf, pieceIds, whoCount, unfilledSet,
-  planDispatchAnswer, makeOwnPlan, fillTemplate, makePlan, sessionPaths, actContext, takeNotes,
+  planDispatchAnswer, planFileAnswer, planWriteAnswer, makeOwnPlan, fillTemplate, makePlan, sessionPaths, actContext, takeNotes,
 } from '../plan-lib.mjs';
 
 const CH = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -181,26 +184,32 @@ function put(w, files, id8 = ID8) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(planDir(w, id8), name), text);
 }
 const localCache = new Map();
+/** The local time of the ISO time `iso` as Windows shows it, as a promise: one powershell.exe start per time. */
 function winLocal(iso) {
   if (!localCache.has(iso)) {
-    const r = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+    localCache.set(iso, spawnProc('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
       `[DateTime]::Parse('${iso}', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)`
-      + ".ToLocalTime().ToString('yyyy-MM-dd HH:mm')"], { encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    localCache.set(iso, r.stdout.trim());
+      + ".ToLocalTime().ToString('yyyy-MM-dd HH:mm')"]).then((r) => {
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim();
+    }));
   }
   return localCache.get(iso);
 }
-/** PLAN.md as a hook makes it: the template with its session, time and spec-template fields filled. */
-const filled = (text, sid) => text.replace('{session}', sid).replace('{time}', winLocal(NOW)).replace('{spec-template}', SPEC_TEMPLATE_PATH);
+const p2 = (n) => String(n).padStart(2, '0');
+/** The local time of the ISO time `iso` as node shows it: the text a run with PLAN_FILE_CLOCK=node writes. */
+const nodeClock = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+/** PLAN.md as a hook makes it: the template with its session, time (`local`: node's time of NOW, or the text of a run that read Windows's) and spec-template fields filled. */
+const filled = (text, sid, local = nodeClock(NOW)) => text.replace('{session}', sid).replace('{time}', local).replace('{spec-template}', SPEC_TEMPLATE_PATH);
 
-/** Runs `fn` with the env of a hook run. */
+/** Runs `fn` with the env of a hook run, and with PLAN_FILE_CLOCK=node: a run that writes a made record starts no powershell.exe. */
 function inEnv(w, fn) {
-  const saved = [process.env.PLAN_FILE_STATE_DIR, process.env.PLAN_FILE_NOW];
+  const saved = [process.env.PLAN_FILE_STATE_DIR, process.env.PLAN_FILE_NOW, process.env.PLAN_FILE_CLOCK];
   process.env.PLAN_FILE_STATE_DIR = w.state;
   process.env.PLAN_FILE_NOW = NOW;
+  process.env.PLAN_FILE_CLOCK = 'node';
   try { return fn(); } finally {
-    for (const [name, value] of [['PLAN_FILE_STATE_DIR', saved[0]], ['PLAN_FILE_NOW', saved[1]]]) {
+    for (const [name, value] of [['PLAN_FILE_STATE_DIR', saved[0]], ['PLAN_FILE_NOW', saved[1]], ['PLAN_FILE_CLOCK', saved[2]]]) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
   }
@@ -211,17 +220,48 @@ function dispatch(w, prompt, sid = SID) {
   const out = inEnv(w, () => planDispatchAnswer(input));
   return out === null ? null : JSON.parse(out).hookSpecificOutput.permissionDecisionReason;
 }
-/** A hook entry run: `{ status, stdout }`. */
-function runEntry(file, payload, w, { env = {} } = {}) {
-  const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, ...env };
-  const r = spawnSync(process.execPath, [file], { input: JSON.stringify(payload), env: e, encoding: 'utf8' });
+/** The function each hook script runs through runHook (plan-file.mjs, plan-dispatch.mjs, plan-write.mjs). */
+const ANSWER_OF = new Map([[HOOK_A, planFileAnswer], [HOOK_B, planDispatchAnswer], [HOOK_C, planWriteAnswer]]);
+/**
+ * A hook run in this process: `{ status, stdout, stderr }` as the script gives them for a payload that runs (it prints the
+ * function's answer, nothing for null, and exits 0). A run that meets an error throws here: the log line of a script's error is for spawnEntry.
+ */
+function runEntry(file, payload, w) {
+  const out = inEnv(w, () => ANSWER_OF.get(file)(payload));
+  takeNotes();
+  return { status: 0, stdout: out ?? '', stderr: '' };
+}
+/** A process run, async: `{ status, stdout, stderr }`; `input` is written to its stdin. */
+function spawnProc(exe, args, { cwd, env, input } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
+    child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; });
+    child.stdin.on('error', () => {}); // a child that exits before it reads its stdin
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+const spawnNode = (args, opts) => spawnProc(process.execPath, args, opts);
+/**
+ * A hook script run as a process, as the bridge runs it (the payload on stdin): `{ status, stdout, stderr }`; asserts exit 0.
+ * The run takes node's local time (PLAN_FILE_CLOCK=node), or Windows's with `windowsClock`.
+ */
+async function spawnEntry(file, payload, w, { windowsClock = false } = {}) {
+  const env = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node' };
+  if (windowsClock) delete env.PLAN_FILE_CLOCK;
+  const r = await spawnNode([file], { env, input: JSON.stringify(payload) });
   assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr}`);
   return r;
 }
-/** The plan of the session `sid` made with the command, for a test that needs a plan hook A did not make: asserts exit 0. */
+/** The plan of the session `sid` made with the function the command runs, for a test that needs a plan hook A did not make: asserts exit 0. */
 function makeByCommand(w, sid) {
-  const r = spawnSync(process.execPath, [MAKE, '--id', sid], { cwd: w.cwd, env: { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW }, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
+  const r = inEnv(w, () => makeOwnPlan({}, w.cwd, ['--id', sid]));
+  takeNotes();
+  assert.equal(r.code, 0, r.err);
   return r;
 }
 const upsA = (sid, w) => ({ session_id: sid, hook_event_name: 'UserPromptSubmit', prompt: 'go', cwd: w.cwd });
@@ -1268,17 +1308,6 @@ const runC = (w, file, opts) => linesOf(runEntry(HOOK_C, postC(SID, w, file, opt
 const planPath = (w) => planFile(w, ID8);
 const specPath = (w, id = '1') => specFileOf(w, ID8, id);
 
-test('P4 catch: plan-write.mjs after a write of PLAN.md with a Who of 3 helpers prints the item with its file and line; the same write again prints it again; one `rows` record is written', () => {
-  const w = mkRoot();
-  const text = planWith(STEPS, [blockOf('8a', [pieceRow(1, '3 helpers')])]);
-  put(w, { 'PLAN.md': text });
-  const line = text.split('\n').findIndex((l) => l.includes('3 helpers')) + 1;
-  const first = runEntry(HOOK_C, postC(SID, w, planPath(w)), w);
-  assert.deepEqual(JSON.parse(first.stdout), { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `${HOOK_C_FIRST}\nPLAN.md:${line}: ${WHO_TEXT}` } });
-  assert.equal(runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout, first.stdout);
-  assert.deepEqual(records(w, SID).map((r) => r.event), ['rows'], 'a plan write appends a rows record, once: the same write again appends no second');
-});
-
 test('K14 catch, the run: plan-write.mjs at two writes of PLAN.md with the Reason of row 8a changed and its Step kept prints the K14 item at the second write, at the row\'s line; a `rows` record is appended per write that changes the rows; the same file again prints no K14', () => {
   const w = mkRoot();
   const k14 = (n) => `step ${n}: the Reason changed and the Step did not since the last write. A step kept under a new reason makes the reason an excuse: drop the step and reply with the reason before a new one.`;
@@ -1587,49 +1616,6 @@ test('K10 catch, the requirement lines: a line that starts with spaces or with a
   assert.match(unmet(withLine('- R93. a thing [3]'))[0], /R93/, 'control: a line `- R93.` that no method meets is named');
 });
 
-// A folder named like a spec file is no spec file: the hooks do not read it, do not throw, and name it nowhere.
-test('a folder named SPEC-7.md beside the plan is no spec file: hook A does not list it and counts no item, hook B names no spec of its step, hook C reads it at no write; no hook throws; a file of that name is the control', () => {
-  const dirMade = (files, name = 'SPEC-7.md') => {
-    const w = mkRoot();
-    put(w, files);
-    mkdirSync(join(planDir(w, ID8), name));
-    writeFileSync(join(planDir(w, ID8), name, 'note.md'), `# inside\n\nat 10:53\n`);
-    return w;
-  };
-  // hook A
-  const w = dirMade({ 'PLAN.md': SAMPLE_PLAN });
-  const ls = linesOf(runEntry(HOOK_A, upsA(SID, w), w));
-  assert.deepEqual(ls, [`Plan of this session: ${planPath(w)}. No spec beside it.`], 'line 1 lists no spec and no counts line follows');
-  const wf = mkRoot();
-  put(wf, { 'PLAN.md': SAMPLE_PLAN, 'SPEC-7.md': SAMPLE_SPEC });
-  assert.deepEqual(linesOf(runEntry(HOOK_A, upsA(SID, wf), wf)), [`Plan of this session: ${planPath(wf)}. Specs beside it: SPEC-7.md.`, 'The check of a write finds 1 item(s) in SPEC-7.md; the next write of the file prints them.'], 'control: a file of that name is listed and its K6 item is counted');
-  const w2 = dirMade({ 'PLAN.md': SAMPLE_PLAN, 'SPEC-2.md': SAMPLE_SPEC }, 'SPEC-1.md');
-  assert.equal(linesOf(runEntry(HOOK_A, upsA(SID, w2), w2))[0], `Plan of this session: ${planPath(w2)}. Specs beside it: SPEC-2.md.`, 'a folder SPEC-1.md beside the file SPEC-2.md: the file is listed and the folder is not');
-  assert.equal(runEntry(HOOK_C, postC(SID, w2, join(planDir(w2, ID8), 'SPEC-1.md')), w2).stdout, '', 'a write at the path of the folder SPEC-1.md: no byte');
-  // hook C: a write of the plan, and a write at the path of the folder
-  assert.equal(runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout, '', 'the plan write gives no K6 item for the folder');
-  const atFolder = runEntry(HOOK_C, postC(SID, w, join(planDir(w, ID8), 'SPEC-7.md')), w);
-  assert.equal(atFolder.stdout, '', 'a write at the path of the folder: no byte');
-  assert.equal(atFolder.status, 0, 'a write at the path of the folder: exit 0');
-  assert.equal(atFolder.stderr, '', 'a write at the path of the folder: an empty stderr');
-  // A hook that meets an error prints no byte, exits 0 and writes a line to errors.log: a write at the folder path that reads the folder as a file would show there.
-  assert.ok(!existsSync(join(w.state, 'errors.log')), 'a write at the path of the folder: no line in errors.log');
-  const wErr = mkRoot();
-  mkdirSync(planFile(wErr, ID8), { recursive: true });
-  const atPlanFolder = runEntry(HOOK_C, postC(SID, wErr, planFile(wErr, ID8)), wErr);
-  assert.equal(atPlanFolder.stdout, '', 'control: a write at the path of a folder named PLAN.md prints no byte');
-  assert.match(readFileSync(join(wErr.state, 'errors.log'), 'utf8'), /plan-write\.mjs .*EISDIR/, 'control: a folder read as a file leaves a line in errors.log');
-  assert.deepEqual(runC(wf, planPath(wf)), [HOOK_C_FIRST, `SPEC-7.md: ${NO_ROW(7)}`], 'control: the plan write names the file of that name');
-  // hook B: the reviewer line of step 8a
-  const wb = dirMade({ 'PLAN.md': base([blockOf('8a', three('designer'))])['PLAN.md'] }, 'SPEC-8a.md');
-  const reasonOf = (root) => JSON.parse(runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: call(1, '8a') }, cwd: root.cwd }, root).stdout).hookSpecificOutput.permissionDecisionReason;
-  const review = join(planDir(wb, ID8), 'review-step-8a.md');
-  assert.equal(reasonOf(wb).split('\n')[1], R2_T1(`It reads ${planFile(wb, ID8)} and writes ${review}.`));
-  const wbf = mkRoot();
-  put(wbf, { ...base([blockOf('8a', three('designer'))]), 'SPEC-8a.md': SAMPLE_SPEC });
-  assert.equal(reasonOf(wbf).split('\n')[1], R2_T1(`It reads ${planFile(wbf, ID8)} and the spec of the step, ${specFileOf(wbf, ID8, '8a')}, and writes ${join(planDir(wbf, ID8), 'review-step-8a.md')}.`), 'control: a file of that name is named');
-});
-
 test('K2 catch, the field names: the letter case of a field heading is counted, so `## requirements` is a K2 item; the sample spec with its headings in the template case gives no K2 item (control)', () => {
   const text = `${SAMPLE_SPEC}\n## requirements\n\nA line.\n`;
   assert.deepEqual(specKey(text, 'K2', { id: '7' }).filter((g) => g.line === lineOf(text, '## requirements')).map((g) => g.text), ['"## requirements" is not a field. Its lines go into a field, or leave.']);
@@ -1767,48 +1753,6 @@ test('hook B: R1 and R2 read the plan alone: a spec file that is wrong in its te
 
 // ---- the making of PLAN.md: hook A, hook B, the command ---------------------------------------------------------------------
 
-test('hook B file making catch, the made file: in an empty temp root hook B makes PLAN.md and a .gitignore, with the path of spec-template.md in its header; the made record has no specHash (the check of the file hook A made before this rule)', () => {
-  const w = mkRoot();
-  const r = runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: PLAIN }, cwd: w.cwd }, w);
-  assert.ok(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason.includes(R1_WHY));
-  const text = readFileSync(planFile(w, ID8), 'utf8');
-  assert.equal(text, filled(TEMPLATE, SID));
-  assert.ok(text.includes(`Holder: ${SID}, since ${winLocal(NOW)}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`), text.split('\n')[2]);
-  assert.ok(!text.includes('{'), 'no field left');
-  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
-  const made = records(w, SID);
-  assert.equal(made.length, 1);
-  assert.deepEqual(Object.keys(made[0]).sort(), ['cwd', 'event', 'hash', 'local', 'time']);
-  assert.equal(made[0].event, 'made');
-  assert.ok(made[0].hash && !('specHash' in made[0]));
-});
-
-test('hook A file making catch, the made file: in an empty temp root, with no `plan\\hooks-on`, hook A makes PLAN.md and a .gitignore, with the path of spec-template.md in its header; line 1 ends `(made now)`; the made record has no specHash; the next run makes no file and no record', () => {
-  const w = mkRoot();
-  const ls = linesOf(runEntry(HOOK_A, upsA(SID, w), w));
-  assert.ok(ls.length >= 1, 'hook A printed no byte for a session the human talks to that has no plan');
-  const text = readFileSync(planFile(w, ID8), 'utf8');
-  assert.equal(text, filled(TEMPLATE, SID));
-  assert.ok(text.includes(`Holder: ${SID}, since ${winLocal(NOW)}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`), text.split('\n')[2]);
-  assert.ok(!text.includes('{'), 'no field left');
-  assert.equal(ls[0], `Plan of this session: ${planFile(w, ID8)} (made now). No spec beside it.`);
-  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
-  const made = records(w, SID);
-  assert.equal(made.length, 1);
-  assert.deepEqual(Object.keys(made[0]).sort(), ['cwd', 'event', 'hash', 'local', 'time']);
-  assert.equal(made[0].event, 'made');
-  assert.ok(made[0].hash && !('specHash' in made[0]));
-  const again = linesOf(runEntry(HOOK_A, upsA(SID, w), w));
-  assert.equal(again[0], `Plan of this session: ${planFile(w, ID8)}. No spec beside it.`);
-  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), text);
-  assert.equal(records(w, SID).length, 1, 'the next run writes no record');
-  // a subagent (bare uuid) with no folder: no plan made for it (R5)
-  const sub = mkRoot();
-  assert.equal(runEntry(HOOK_A, upsA(SUB, sub), sub).stdout, '');
-  assert.ok(!existsSync(planDir(sub, SUB8)), 'no plan folder made for a bare-uuid session');
-  assert.deepEqual(records(sub, SUB), []);
-});
-
 test('hook A file making catch: a PLAN.md with no spec file beside it: hook A makes no spec file and writes no record; line 1 says so; the next run is the same', () => {
   const w = mkRoot();
   const planText = planWith(ALL_SERVED, []);
@@ -1864,73 +1808,16 @@ test('hook B file making catch: a subagent with its folder and a PLAN.md gets no
   assert.ok(!existsSync(planDir(w3, SUB8)));
 });
 
-test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.md and a .gitignore; the id may be bare; no id, or an id that does not match, is exit 1 with one line on stderr', () => {
-  const w = mkRoot();
-  const make = (args, env = {}) => {
-    const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, DSH_SESSION_ID: '', ...env };
-    delete e.CLAUDE_CODE_SESSION_ID; // a run inside a Claude Code session has it; the command takes it as the id when there is no other
-    delete e.CLAUDECODE; // a run inside a Claude Code session has it: with DSH_SESSION_ID not set it picks Claude Code's text, and this test holds DSH's
-    return spawnSync(process.execPath, [MAKE, ...args], { cwd: w.cwd, env: e, encoding: 'utf8' });
-  };
-  const a = make(['--id', SID]);
-  assert.equal(a.status, 0, a.stderr);
-  assert.equal(a.stdout, `Plan of this session: ${planFile(w, ID8)} (made now).\n`);
-  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filled(TEMPLATE, SID));
-  assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
-  const b = make(['--id', SID]);
-  assert.equal(b.stdout, `Plan of this session: ${planFile(w, ID8)} (it was there).\n`);
-  const c = make(['--id', SUB]);
-  assert.equal(c.status, 0);
-  assert.deepEqual(readdirSync(planDir(w, SUB8)).sort(), ['.gitignore', 'PLAN.md']);
-  const d = make([], { DSH_SESSION_ID: 'session-aaaa0003-0000-4000-8000-000000000003' });
-  assert.equal(d.status, 0, 'the id from the env');
-  assert.ok(existsSync(planFile(w, 'aaaa0003')));
-  for (const args of [[], ['--id', 'abc']]) {
-    const r = make(args);
-    assert.equal(r.status, 1);
-    assert.equal(r.stdout, '');
-    assert.equal(r.stderr.trim().split('\n').length, 1);
-  }
-  assert.match(make([]).stderr, /no session id: pass --id <id>, or set DSH_SESSION_ID\./);
-  assert.match(make(['--id', 'abc']).stderr, /does not match/);
-  const lib = makeOwnPlan({}, w.cwd, ['--id']);
-  assert.equal(lib.code, 1);
-});
-
 test('hook A file making catch: no script makes a spec file and no output line names SPEC.md: the command, hook A, hook B and hook C leave the folder with PLAN.md and .gitignore alone', () => {
   const w = mkRoot();
   const outputs = [
-    spawnSync(process.execPath, [MAKE, '--id', SID], { cwd: w.cwd, env: { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW }, encoding: 'utf8' }).stdout,
+    `${makeByCommand(w, SID).out.join('\n')}\n`,
     runEntry(HOOK_A, upsA(SID, w), w).stdout,
     runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: PLAIN }, cwd: w.cwd }, w).stdout,
     runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout,
   ];
   assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   for (const o of outputs) assert.ok(!o.includes('SPEC.md'), o);
-});
-
-// ---- called-files.mjs ---------------------------------------------------------------------------------------------------
-
-test('called-files.mjs: the message to a lead and to a designer names plan-make.mjs and PLAN.md, and says the spec of a step is a file SPEC-<id>.md beside it (section 10 of the install spec)', () => {
-  const planStep = /^1\. Make your plan, PLAN\.md: node ".*plan-make\.mjs"( --id \S+)?, run in the folder your dispatch names for it, else in your working folder\. The spec of a step is a file SPEC-<id>\.md beside it, by the template the plan names\.$/;
-  // No skill of the PC that runs the test is read: DSH_HOME names a scratch home with the skill folder in it.
-  const dshHome = mkdtempSync(join(tmpdir(), 'called-files-plan-step-'));
-  try {
-    const skillDir = join(dshHome, 'skills', 'agent-swarm');
-    mkdirSync(join(skillDir, 'references'), { recursive: true });
-    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: agent-swarm\n---\n');
-    for (const file of ['called', 'lead', 'designer']) writeFileSync(join(skillDir, 'references', `${file}.md`), `# ${file}\n`);
-    for (const type of ['lead', 'designer']) {
-      const r = spawnSync(process.execPath, [join(CH, 'called-files.mjs'), '--print', type], { encoding: 'utf8', env: { ...process.env, DSH_HOME: dshHome } });
-      assert.equal(r.status, 0, r.stderr);
-      const lines = r.stdout.split('\n');
-      assert.ok(lines.some((l) => planStep.test(l)), `${type}: ${r.stdout}`);
-      assert.ok(r.stdout.includes('plan-make.mjs') && r.stdout.includes('PLAN.md') && r.stdout.includes('SPEC-<id>.md'), `${type}: ${r.stdout}`);
-      assert.ok(!r.stdout.includes('SPEC.md') && !r.stdout.includes('Make your plan and spec'), `${type}: the old text of the line is gone`);
-    }
-  } finally {
-    rmSync(dshHome, { recursive: true, force: true });
-  }
 });
 
 // ---- the rule of spec M1: no plan hook reads `plan\hooks-on` ---------------------------------------------------------
@@ -2144,33 +2031,6 @@ test('hook C, the later plan: no check of form runs on it: a later plan of 9000 
   assert.deepEqual(JSON.parse(written(10001)), ONE_ITEM('PLAN-LATER.md', K9_LATER(10001)));
 });
 
-test('hook C, the later plan: no byte for a folder named PLAN-LATER.md, for a file in another letter case or of another name, and for PLAN-LATER.md outside the plan folder of the session; the file PLAN-LATER.md of 10001 chars in the plan folder prints its item (control)', () => {
-  const big = laterOf(10001);
-  const written = (w, file) => runEntry(HOOK_C, postLater(w, file, big), w);
-  const wc = mkRoot();
-  put(wc, { 'PLAN-LATER.md': big });
-  assert.deepEqual(JSON.parse(written(wc, laterPath(wc)).stdout), ONE_ITEM('PLAN-LATER.md', K9_LATER(10001)), 'control');
-  // a folder of that name, with a file of 10001 chars inside it
-  const wf = mkRoot();
-  mkdirSync(laterPath(wf), { recursive: true });
-  writeFileSync(join(laterPath(wf), 'note.md'), big);
-  assert.equal(written(wf, laterPath(wf)).stdout, '', 'a write at the path of a folder named PLAN-LATER.md: no byte');
-  // another letter case, another extension, another name: the file stands in the plan folder and is over the bound
-  for (const name of NOT_LATER_NAMES) {
-    const w = mkRoot();
-    put(w, { [name]: big });
-    assert.ok(readdirSync(planDir(w, ID8)).includes(name), `the file is on disk as ${name}`);
-    assert.equal(written(w, join(planDir(w, ID8), name)).stdout, '', name);
-  }
-  // PLAN-LATER.md in the home folder, in plan\, in a folder that is no id8 and in a subfolder of the plan folder
-  const wo = mkRoot();
-  for (const dir of [wo.cwd, join(wo.cwd, 'plan'), join(wo.cwd, 'plan', 'notanid'), join(planDir(wo, ID8), 'sub')]) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'PLAN-LATER.md'), big);
-    assert.equal(written(wo, join(dir, 'PLAN-LATER.md')).stdout, '', dir);
-  }
-});
-
 test('hook A, line 1 with a later plan: PLAN-LATER.md in the plan folder ends line 1 with ` Later plan beside it: PLAN-LATER.md.`, after the spec files or after `No spec beside it.`; no line follows it, and the counts line is the one of the files without it', () => {
   const run = (files) => {
     const w = mkRoot();
@@ -2250,5 +2110,202 @@ test('hook A, line 1 with no PLAN.md: a bare-uuid session with PLAN-LATER.md and
   runEntry(HOOK_A, upsA(SID, w), w);
   rmSync(planPath(w));
   put(w, { 'PLAN-LATER.md': laterOf(500) });
-  assert.deepEqual(linesOf(runEntry(HOOK_A, upsA(SID, w), w)), [`This session has no plan file: the one made ${winLocal(NOW)} was removed. For new work make it again: node "${MAKE}"`]);
+  assert.deepEqual(linesOf(runEntry(HOOK_A, upsA(SID, w), w)), [`This session has no plan file: the one made ${nodeClock(NOW)} was removed. For new work make it again: node "${MAKE}"`]);
+});
+
+// ---- the cases that run a script as a process -------------------------------------------------------------------------------
+// The cases above call the function a hook script or the command runs, in this process. What only a process shows stays a process
+// case, and is in this suite: the JSON a script reads on stdin, what it prints on stdout and stderr, its exit code, the line of an
+// error in errors.log, and the arguments and environment variables of the command. Each case spawns the script (spawnEntry, spawnNode)
+// with no wait, and the cases of the suite run at the same time: each works in a folder and a state folder of its own. The case of hook A
+// that makes a plan is the one that checks the made file's time against Windows's: it sets no PLAN_FILE_CLOCK and starts powershell.exe.
+describe('the scripts run as processes', { concurrency: true }, () => {
+  test('P4 catch: plan-write.mjs after a write of PLAN.md with a Who of 3 helpers prints the item with its file and line; the same write again prints it again; one `rows` record is written', async () => {
+    const w = mkRoot();
+    const text = planWith(STEPS, [blockOf('8a', [pieceRow(1, '3 helpers')])]);
+    put(w, { 'PLAN.md': text });
+    const line = text.split('\n').findIndex((l) => l.includes('3 helpers')) + 1;
+    const first = await spawnEntry(HOOK_C, postC(SID, w, planPath(w)), w);
+    assert.deepEqual(JSON.parse(first.stdout), { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `${HOOK_C_FIRST}\nPLAN.md:${line}: ${WHO_TEXT}` } });
+    assert.equal(runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout, first.stdout, 'the same write again, by the function in this process: the same bytes');
+    assert.deepEqual(records(w, SID).map((r) => r.event), ['rows'], 'a plan write appends a rows record, once: the same write again appends no second');
+  });
+
+  // A folder named like a spec file is no spec file: the hooks do not read it, do not throw, and name it nowhere.
+  test('a folder named SPEC-7.md beside the plan is no spec file: hook A does not list it and counts no item, hook B names no spec of its step, hook C reads it at no write; no hook throws; a file of that name is the control', async () => {
+    const dirMade = (files, name = 'SPEC-7.md') => {
+      const w = mkRoot();
+      put(w, files);
+      mkdirSync(join(planDir(w, ID8), name));
+      writeFileSync(join(planDir(w, ID8), name, 'note.md'), `# inside\n\nat 10:53\n`);
+      return w;
+    };
+    // hook A
+    const w = dirMade({ 'PLAN.md': SAMPLE_PLAN });
+    const ls = linesOf(runEntry(HOOK_A, upsA(SID, w), w));
+    assert.deepEqual(ls, [`Plan of this session: ${planPath(w)}. No spec beside it.`], 'line 1 lists no spec and no counts line follows');
+    const wf = mkRoot();
+    put(wf, { 'PLAN.md': SAMPLE_PLAN, 'SPEC-7.md': SAMPLE_SPEC });
+    assert.deepEqual(linesOf(runEntry(HOOK_A, upsA(SID, wf), wf)), [`Plan of this session: ${planPath(wf)}. Specs beside it: SPEC-7.md.`, 'The check of a write finds 1 item(s) in SPEC-7.md; the next write of the file prints them.'], 'control: a file of that name is listed and its K6 item is counted');
+    const w2 = dirMade({ 'PLAN.md': SAMPLE_PLAN, 'SPEC-2.md': SAMPLE_SPEC }, 'SPEC-1.md');
+    assert.equal(linesOf(runEntry(HOOK_A, upsA(SID, w2), w2))[0], `Plan of this session: ${planPath(w2)}. Specs beside it: SPEC-2.md.`, 'a folder SPEC-1.md beside the file SPEC-2.md: the file is listed and the folder is not');
+    assert.equal(runEntry(HOOK_C, postC(SID, w2, join(planDir(w2, ID8), 'SPEC-1.md')), w2).stdout, '', 'a write at the path of the folder SPEC-1.md: no byte');
+    // hook C: a write of the plan, and a write at the path of the folder
+    assert.equal(runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout, '', 'the plan write gives no K6 item for the folder');
+    // The two runs below are processes: the exit code, the stderr and errors.log are the script's own.
+    const wErr = mkRoot();
+    mkdirSync(planFile(wErr, ID8), { recursive: true });
+    const [atFolder, atPlanFolder] = await Promise.all([
+      spawnEntry(HOOK_C, postC(SID, w, join(planDir(w, ID8), 'SPEC-7.md')), w),
+      spawnEntry(HOOK_C, postC(SID, wErr, planFile(wErr, ID8)), wErr),
+    ]);
+    assert.equal(atFolder.stdout, '', 'a write at the path of the folder: no byte');
+    assert.equal(atFolder.status, 0, 'a write at the path of the folder: exit 0');
+    assert.equal(atFolder.stderr, '', 'a write at the path of the folder: an empty stderr');
+    // A hook that meets an error prints no byte, exits 0 and writes a line to errors.log: a write at the folder path that reads the folder as a file would show there.
+    assert.ok(!existsSync(join(w.state, 'errors.log')), 'a write at the path of the folder: no line in errors.log');
+    assert.equal(atPlanFolder.stdout, '', 'control: a write at the path of a folder named PLAN.md prints no byte');
+    assert.match(readFileSync(join(wErr.state, 'errors.log'), 'utf8'), /plan-write\.mjs .*EISDIR/, 'control: a folder read as a file leaves a line in errors.log');
+    assert.deepEqual(runC(wf, planPath(wf)), [HOOK_C_FIRST, `SPEC-7.md: ${NO_ROW(7)}`], 'control: the plan write names the file of that name');
+    // hook B: the reviewer line of step 8a
+    const wb = dirMade({ 'PLAN.md': base([blockOf('8a', three('designer'))])['PLAN.md'] }, 'SPEC-8a.md');
+    const reasonOf = (root) => JSON.parse(runEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: call(1, '8a') }, cwd: root.cwd }, root).stdout).hookSpecificOutput.permissionDecisionReason;
+    const review = join(planDir(wb, ID8), 'review-step-8a.md');
+    assert.equal(reasonOf(wb).split('\n')[1], R2_T1(`It reads ${planFile(wb, ID8)} and writes ${review}.`));
+    const wbf = mkRoot();
+    put(wbf, { ...base([blockOf('8a', three('designer'))]), 'SPEC-8a.md': SAMPLE_SPEC });
+    assert.equal(reasonOf(wbf).split('\n')[1], R2_T1(`It reads ${planFile(wbf, ID8)} and the spec of the step, ${specFileOf(wbf, ID8, '8a')}, and writes ${join(planDir(wbf, ID8), 'review-step-8a.md')}.`), 'control: a file of that name is named');
+  });
+
+  test('hook B file making catch, the made file: in an empty temp root hook B makes PLAN.md and a .gitignore, with the path of spec-template.md in its header; the made record has no specHash (the check of the file hook A made before this rule)', async () => {
+    const w = mkRoot();
+    const r = await spawnEntry(HOOK_B, { session_id: SID, hook_event_name: 'PreToolUse', tool_name: 'subagent', tool_input: { description: 'x', prompt: PLAIN }, cwd: w.cwd }, w);
+    assert.ok(JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason.includes(R1_WHY));
+    const text = readFileSync(planFile(w, ID8), 'utf8');
+    assert.equal(text, filled(TEMPLATE, SID));
+    assert.ok(text.includes(`Holder: ${SID}, since ${nodeClock(NOW)}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`), text.split('\n')[2]);
+    assert.ok(!text.includes('{'), 'no field left');
+    assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
+    const made = records(w, SID);
+    assert.equal(made.length, 1);
+    assert.deepEqual(Object.keys(made[0]).sort(), ['cwd', 'event', 'hash', 'local', 'time']);
+    assert.equal(made[0].event, 'made');
+    assert.ok(made[0].hash && !('specHash' in made[0]));
+  });
+
+  test('hook A file making catch, the made file: in an empty temp root, with no `plan\\hooks-on`, hook A makes PLAN.md and a .gitignore, with the path of spec-template.md in its header; line 1 ends `(made now)`; the made record has no specHash; the next run makes no file and no record', async () => {
+    const w = mkRoot();
+    const [run, windowsTime] = await Promise.all([spawnEntry(HOOK_A, upsA(SID, w), w, { windowsClock: true }), winLocal(NOW)]);
+    const ls = linesOf(run);
+    assert.ok(ls.length >= 1, 'hook A printed no byte for a session the human talks to that has no plan');
+    const text = readFileSync(planFile(w, ID8), 'utf8');
+    assert.equal(text, filled(TEMPLATE, SID, windowsTime));
+    assert.ok(text.includes(`Holder: ${SID}, since ${windowsTime}. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`), text.split('\n')[2]);
+    assert.ok(!text.includes('{'), 'no field left');
+    assert.equal(ls[0], `Plan of this session: ${planFile(w, ID8)} (made now). No spec beside it.`);
+    assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
+    const made = records(w, SID);
+    assert.equal(made.length, 1);
+    assert.deepEqual(Object.keys(made[0]).sort(), ['cwd', 'event', 'hash', 'local', 'time']);
+    assert.equal(made[0].event, 'made');
+    assert.ok(made[0].hash && !('specHash' in made[0]));
+    const again = linesOf(runEntry(HOOK_A, upsA(SID, w), w));
+    assert.equal(again[0], `Plan of this session: ${planFile(w, ID8)}. No spec beside it.`);
+    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), text);
+    assert.equal(records(w, SID).length, 1, 'the next run writes no record');
+    // a subagent (bare uuid) with no folder: no plan made for it (R5)
+    const sub = mkRoot();
+    assert.equal(runEntry(HOOK_A, upsA(SUB, sub), sub).stdout, '');
+    assert.ok(!existsSync(planDir(sub, SUB8)), 'no plan folder made for a bare-uuid session');
+    assert.deepEqual(records(sub, SUB), []);
+  });
+
+  test('hook A file making catch: the command plan-make.mjs --id <id> makes PLAN.md and a .gitignore; the id may be bare; no id, or an id that does not match, is exit 1 with one line on stderr', async () => {
+    const w = mkRoot();
+    const make = (args, { env = {} } = {}) => {
+      const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node', DSH_SESSION_ID: '', ...env };
+      delete e.CLAUDE_CODE_SESSION_ID; // a run inside a Claude Code session has it; the command takes it as the id when there is no other
+      delete e.CLAUDECODE; // a run inside a Claude Code session has it: with DSH_SESSION_ID not set it picks Claude Code's text, and this test holds DSH's
+      return spawnNode([MAKE, ...args], { cwd: w.cwd, env: e });
+    };
+    const a = await make(['--id', SID]);
+    assert.equal(a.status, 0, a.stderr);
+    assert.equal(a.stdout, `Plan of this session: ${planFile(w, ID8)} (made now).\n`);
+    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filled(TEMPLATE, SID));
+    assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
+    // The runs after the first do not wait for each other: the first run made the file the second finds, the folders of the others are their own.
+    const [b, c, d, noId, badId] = await Promise.all([
+      make(['--id', SID]),
+      make(['--id', SUB]),
+      make([], { env: { DSH_SESSION_ID: 'session-aaaa0003-0000-4000-8000-000000000003' } }),
+      make([]),
+      make(['--id', 'abc']),
+    ]);
+    assert.equal(b.stdout, `Plan of this session: ${planFile(w, ID8)} (it was there).\n`);
+    assert.equal(c.status, 0);
+    assert.deepEqual(readdirSync(planDir(w, SUB8)).sort(), ['.gitignore', 'PLAN.md']);
+    assert.equal(d.status, 0, 'the id from the env');
+    assert.ok(existsSync(planFile(w, 'aaaa0003')));
+    for (const r of [noId, badId]) {
+      assert.equal(r.status, 1);
+      assert.equal(r.stdout, '');
+      assert.equal(r.stderr.trim().split('\n').length, 1);
+    }
+    assert.match(noId.stderr, /no session id: pass --id <id>, or set DSH_SESSION_ID\./);
+    assert.match(badId.stderr, /does not match/);
+    const lib = makeOwnPlan({}, w.cwd, ['--id']);
+    assert.equal(lib.code, 1);
+  });
+
+  test('called-files.mjs: the message to a lead and to a designer names plan-make.mjs and PLAN.md, and says the spec of a step is a file SPEC-<id>.md beside it (section 10 of the install spec)', async () => {
+    const planStep = /^1\. Make your plan, PLAN\.md: node ".*plan-make\.mjs"( --id \S+)?, run in the folder your dispatch names for it, else in your working folder\. The spec of a step is a file SPEC-<id>\.md beside it, by the template the plan names\.$/;
+    // No skill of the PC that runs the test is read: DSH_HOME names a scratch home with the skill folder in it.
+    const dshHome = mkdtempSync(join(tmpdir(), 'called-files-plan-step-'));
+    try {
+      const skillDir = join(dshHome, 'skills', 'agent-swarm');
+      mkdirSync(join(skillDir, 'references'), { recursive: true });
+      writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: agent-swarm\n---\n');
+      for (const file of ['called', 'lead', 'designer']) writeFileSync(join(skillDir, 'references', `${file}.md`), `# ${file}\n`);
+      const types = ['lead', 'designer'];
+      const runs = await Promise.all(types.map((type) => spawnNode([join(CH, 'called-files.mjs'), '--print', type], { env: { ...process.env, DSH_HOME: dshHome } })));
+      types.forEach((type, i) => {
+        const r = runs[i];
+        assert.equal(r.status, 0, r.stderr);
+        const lines = r.stdout.split('\n');
+        assert.ok(lines.some((l) => planStep.test(l)), `${type}: ${r.stdout}`);
+        assert.ok(r.stdout.includes('plan-make.mjs') && r.stdout.includes('PLAN.md') && r.stdout.includes('SPEC-<id>.md'), `${type}: ${r.stdout}`);
+        assert.ok(!r.stdout.includes('SPEC.md') && !r.stdout.includes('Make your plan and spec'), `${type}: the old text of the line is gone`);
+      });
+    } finally {
+      rmSync(dshHome, { recursive: true, force: true });
+    }
+  });
+
+  test('hook C, the later plan: no byte for a folder named PLAN-LATER.md, for a file in another letter case or of another name, and for PLAN-LATER.md outside the plan folder of the session; the file PLAN-LATER.md of 10001 chars in the plan folder prints its item (control)', async () => {
+    const big = laterOf(10001);
+    const written = (w, file) => runEntry(HOOK_C, postLater(w, file, big), w);
+    const wc = mkRoot();
+    put(wc, { 'PLAN-LATER.md': big });
+    assert.deepEqual(JSON.parse(written(wc, laterPath(wc)).stdout), ONE_ITEM('PLAN-LATER.md', K9_LATER(10001)), 'control');
+    // a folder of that name, with a file of 10001 chars inside it: the script reads the folder as a file, meets an error, and prints no byte
+    // and exits 0 (its catch is the script's own: a process run, as the function throws)
+    const wf = mkRoot();
+    mkdirSync(laterPath(wf), { recursive: true });
+    writeFileSync(join(laterPath(wf), 'note.md'), big);
+    assert.equal((await spawnEntry(HOOK_C, postLater(wf, laterPath(wf), big), wf)).stdout, '', 'a write at the path of a folder named PLAN-LATER.md: no byte');
+    // another letter case, another extension, another name: the file stands in the plan folder and is over the bound
+    for (const name of NOT_LATER_NAMES) {
+      const w = mkRoot();
+      put(w, { [name]: big });
+      assert.ok(readdirSync(planDir(w, ID8)).includes(name), `the file is on disk as ${name}`);
+      assert.equal(written(w, join(planDir(w, ID8), name)).stdout, '', name);
+    }
+    // PLAN-LATER.md in the home folder, in plan\, in a folder that is no id8 and in a subfolder of the plan folder
+    const wo = mkRoot();
+    for (const dir of [wo.cwd, join(wo.cwd, 'plan'), join(wo.cwd, 'plan', 'notanid'), join(planDir(wo, ID8), 'sub')]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'PLAN-LATER.md'), big);
+      assert.equal(written(wo, join(dir, 'PLAN-LATER.md')).stdout, '', dir);
+    }
+  });
 });

@@ -26,9 +26,11 @@
 //
 // Run: node --test scripts\tests\skill-reload-reminder.test.mjs
 // REMINDER_FILE=<path> runs the same tests against another copy of the reminder (the copies with one behaviour cut).
-import { test, after } from 'node:test';
+// The tests run at the same time (a describe with concurrency), S7.10 alone after them: a test waits for the processes the plugin starts
+// (the stub of called-files.mjs, or the real one) and for its own timers, so the tests do not wait for each other; S7.10 sets DSH_HOME of this process.
+import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -191,6 +193,49 @@ function compactedSession(kind, loads = [N.a]) {
   session.compact();
   return session;
 }
+
+// ---- S7: the reading order of a called session --------------------------------------------------------------------------
+const CALLED_MD = join(homedir(), '.dsh', 'skills', TRIGGER, 'references', 'called.md');
+const orderHook = type => `${TRIGGER}: you are a ${type}. Before your first act on the Task, in this order:\n1. Read ${CALLED_MD}\n2. Read ${join(dirname(CALLED_MD), `${type}.md`)}`;
+const dispatchOf = type => `${TRIGGER}: ${type}\nPiece: 1 of 1 — a test fixture\nTask: do the thing\nReturn: RETURN`;
+
+/** A stub of called-files.mjs in a folder of its own: it logs each call and prints a text of its own, per type. */
+function makeStub() {
+  const dir = newDir();
+  const logPath = join(dir, 'calls.jsonl');
+  const file = join(dir, 'stub-called-files.mjs');
+  writeFileSync(file, `import { appendFileSync, readFileSync } from 'node:fs';
+let stdin = '';
+try { stdin = readFileSync(0, 'utf8'); } catch {}
+const argv = process.argv.slice(2);
+appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ argv, stdin }) + '\\n');
+let input = {};
+try { input = JSON.parse(stdin); } catch {}
+const event = input.hook_event_name ?? argv.find(a => /^(Compacted|UserPromptSubmit|SubagentStart)$/.test(a)) ?? 'none';
+const prompt = input.prompt ?? argv.find(a => a.includes(${JSON.stringify(TRIGGER + ':')})) ?? '';
+const type = (/${TRIGGER}:\\s*(?:trial\\s+)?([a-z-]+)/.exec(prompt) ?? [])[1] ?? 'unknown';
+const text = event === 'Compacted'
+  ? \`STUBORDER-\${type}: a compaction removed your type's files from your context. Before your next act, in this order:\\n1. Read C:\\\\stub\\\\called.md\\n2. Read C:\\\\stub\\\\\${type}.md\`
+  : \`STUBWRONGEVENT-\${event}\`;
+if (argv.includes('--print')) process.stdout.write(text + '\\n');
+else process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
+`);
+  return { file, calls: () => existsSync(logPath) ? readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [] };
+}
+
+/** A called session of `type`: the dispatch, the hook message that gave the order, a skill load; then the compaction. */
+function calledSession(type, { loads = [N.a], compactFrom, kind = 'sub' } = {}) {
+  const session = new Sess(kind);
+  session.user(dispatchOf(type));
+  session.hook(orderHook(type));
+  for (const name of loads) { session.skillLoad(name); session.assistant(); }
+  session.compact({ from: compactFrom });
+  return session;
+}
+
+// The tests below, but S7.10, run at the same time: each makes its own host, its own sessions and (S7) its own stub folder, and waits for the
+// processes the plugin starts (called-files.mjs or a stub of it) without holding the others. The tests are not indented.
+describe('the skill reload reminder, the tests at the same time', { concurrency: true }, () => {
 
 // ---- S1: one user message, at the first model step after a compaction ---------------------------------------------------
 for (const kind of KINDS) {
@@ -588,45 +633,6 @@ test('S6.1 it registers a session projection with the key skillReloadReminder, h
   assert.equal(typeof definition.apply, 'function');
 });
 
-// ---- S7: the reading order of a called session --------------------------------------------------------------------------
-const CALLED_MD = join(homedir(), '.dsh', 'skills', TRIGGER, 'references', 'called.md');
-const orderHook = type => `${TRIGGER}: you are a ${type}. Before your first act on the Task, in this order:\n1. Read ${CALLED_MD}\n2. Read ${join(dirname(CALLED_MD), `${type}.md`)}`;
-const dispatchOf = type => `${TRIGGER}: ${type}\nPiece: 1 of 1 — a test fixture\nTask: do the thing\nReturn: RETURN`;
-
-/** A stub of called-files.mjs in a folder of its own: it logs each call and prints a text of its own, per type. */
-function makeStub() {
-  const dir = newDir();
-  const logPath = join(dir, 'calls.jsonl');
-  const file = join(dir, 'stub-called-files.mjs');
-  writeFileSync(file, `import { appendFileSync, readFileSync } from 'node:fs';
-let stdin = '';
-try { stdin = readFileSync(0, 'utf8'); } catch {}
-const argv = process.argv.slice(2);
-appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ argv, stdin }) + '\\n');
-let input = {};
-try { input = JSON.parse(stdin); } catch {}
-const event = input.hook_event_name ?? argv.find(a => /^(Compacted|UserPromptSubmit|SubagentStart)$/.test(a)) ?? 'none';
-const prompt = input.prompt ?? argv.find(a => a.includes(${JSON.stringify(TRIGGER + ':')})) ?? '';
-const type = (/${TRIGGER}:\\s*(?:trial\\s+)?([a-z-]+)/.exec(prompt) ?? [])[1] ?? 'unknown';
-const text = event === 'Compacted'
-  ? \`STUBORDER-\${type}: a compaction removed your type's files from your context. Before your next act, in this order:\\n1. Read C:\\\\stub\\\\called.md\\n2. Read C:\\\\stub\\\\\${type}.md\`
-  : \`STUBWRONGEVENT-\${event}\`;
-if (argv.includes('--print')) process.stdout.write(text + '\\n');
-else process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
-`);
-  return { file, calls: () => existsSync(logPath) ? readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [] };
-}
-
-/** A called session of `type`: the dispatch, the hook message that gave the order, a skill load; then the compaction. */
-function calledSession(type, { loads = [N.a], compactFrom, kind = 'sub' } = {}) {
-  const session = new Sess(kind);
-  session.user(dispatchOf(type));
-  session.hook(orderHook(type));
-  for (const name of loads) { session.skillLoad(name); session.assistant(); }
-  session.compact({ from: compactFrom });
-  return session;
-}
-
 test('S7.1 a called session whose compaction replaced the order message gets what called-files.mjs prints for the event Compacted', async () => {
   const stub = makeStub();
   const host = await makeHost({ calledFiles: stub.file });
@@ -731,36 +737,6 @@ test('S7.9 the script that runs is the one the config key calledFiles names, and
   assert.ok(text.includes(printed), `what the script printed is not in the message as printed:\n${text}`);
 });
 
-function realOrderText(type) {
-  const run = spawnSync(process.execPath, [REAL_CALLED_FILES], { input: JSON.stringify({ hook_event_name: 'Compacted', prompt: dispatchOf(type), cwd: '' }), encoding: 'utf8' });
-  assert.equal(run.status, 0, `called-files.mjs exited ${run.status}: ${run.stderr}`);
-  const text = JSON.parse(run.stdout).hookSpecificOutput.additionalContext;
-  assert.match(text, /Read .*called\.md/, 'the control: the real script prints a reading order for this dispatch');
-  return text;
-}
-
-test('S7.10 with no config the plugin runs the skill\'s own scripts\\called-files.mjs: the message holds what it prints for Compacted', async () => {
-  // No skill of the PC that runs the test is read: DSH_HOME names a scratch home with the skill folder in it, for the run of this
-  // process and the plugin's run alike (the plugin starts the script with this process's environment).
-  const dshHome = newDir();
-  const skillDir = join(dshHome, 'skills', TRIGGER);
-  mkdirSync(join(skillDir, 'references'), { recursive: true });
-  writeFileSync(join(skillDir, 'SKILL.md'), `---\nname: ${TRIGGER}\n---\n`);
-  for (const file of ['called', 'lead', 'test-writer']) writeFileSync(join(skillDir, 'references', `${file}.md`), `# ${file}\n`);
-  const saved = process.env.DSH_HOME;
-  process.env.DSH_HOME = dshHome;
-  try {
-    const host = await makeHost({});
-    for (const type of ['lead', 'test-writer']) {
-      const expected = realOrderText(type);
-      const text = oneReminder(await host.step(calledSession(type)));
-      assert.ok(text.includes(expected), `the real order for ${type} is not in the message.\nexpected:\n${expected}\nmessage:\n${text}`);
-    }
-  } finally {
-    if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved;
-  }
-});
-
 test('S7.11 a called session whose dispatch follows a working-directory message (as a real child session does) gets its order', async () => {
   const stub = makeStub();
   const host = await makeHost({ calledFiles: stub.file });
@@ -793,4 +769,50 @@ test('S7.12 a session whose first line starts with a longer name that ends in th
   assert.equal(stub.calls().length, 0, 'the script was run for a first line that holds the trigger only at the end of a longer name');
   const control = oneReminder(await host.step(sessionOf(TRIGGER)));
   assert.ok(control.includes('STUBORDER-investigator'), `control: the trigger alone gets the order:\n${control}`);
+});
+
+}); // the end of the describe of the tests that run at the same time
+
+// S7.10 changes DSH_HOME of this process while it runs, so it runs alone, after the tests above (a test after a describe starts when the describe has ended).
+/** What the real called-files.mjs prints for the event Compacted and the dispatch of `type`, run as a process of its own (the plugin starts it the same way). */
+async function realOrderText(type) {
+  const run = await new Promise((done) => {
+    let stdout = '';
+    let stderr = '';
+    const child = spawn(process.execPath, [REAL_CALLED_FILES], { windowsHide: true });
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => { stderr += String(e); });
+    child.on('close', (status) => done({ status, stdout, stderr }));
+    child.stdin.on('error', () => { /* the script ended before it read its input */ });
+    child.stdin.end(JSON.stringify({ hook_event_name: 'Compacted', prompt: dispatchOf(type), cwd: '' }));
+  });
+  assert.equal(run.status, 0, `called-files.mjs exited ${run.status}: ${run.stderr}`);
+  const text = JSON.parse(run.stdout).hookSpecificOutput.additionalContext;
+  assert.match(text, /Read .*called\.md/, 'the control: the real script prints a reading order for this dispatch');
+  return text;
+}
+
+test('S7.10 with no config the plugin runs the skill\'s own scripts\\called-files.mjs: the message holds what it prints for Compacted', async () => {
+  // No skill of the PC that runs the test is read: DSH_HOME names a scratch home with the skill folder in it, for the run of this
+  // process and the plugin's run alike (the plugin starts the script with this process's environment).
+  const dshHome = newDir();
+  const skillDir = join(dshHome, 'skills', TRIGGER);
+  mkdirSync(join(skillDir, 'references'), { recursive: true });
+  writeFileSync(join(skillDir, 'SKILL.md'), `---\nname: ${TRIGGER}\n---\n`);
+  for (const file of ['called', 'lead', 'test-writer']) writeFileSync(join(skillDir, 'references', `${file}.md`), `# ${file}\n`);
+  const saved = process.env.DSH_HOME;
+  process.env.DSH_HOME = dshHome;
+  try {
+    const host = await makeHost({});
+    await Promise.all(['lead', 'test-writer'].map(async (type) => {
+      const expected = await realOrderText(type);
+      const text = oneReminder(await host.step(calledSession(type)));
+      assert.ok(text.includes(expected), `the real order for ${type} is not in the message.\nexpected:\n${expected}\nmessage:\n${text}`);
+    }));
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved;
+  }
 });

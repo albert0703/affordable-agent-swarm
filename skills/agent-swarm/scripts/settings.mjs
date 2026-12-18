@@ -354,7 +354,7 @@ export function readSettings(options) {
 
 const USAGE = 'usage: node settings.mjs --print cc|dsh';
 
-function printLines(harness) {
+export function printLines(harness) {
   const env = process.env;
   const { settings, path, state, installs } = harness === 'cc'
     ? load({ harness, env, settingsFile: ccFilePath(env) })

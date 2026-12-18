@@ -16,9 +16,9 @@
 // Where they run: the checks of B1's builder work in a copy made in a temp folder (the worktree is only read; HOME and USERPROFILE
 // of the run point at an empty folder); the guard runs from the worktree and writes no file. The temp folders are removed at the end.
 // Run: node --test scripts/tests/cc-native-fields.test.mjs   (in skills/agent-swarm/)
-import { test, after } from 'node:test';
+import { describe, test as nodeTest, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,35 @@ const ROOT = realpathSync.native(resolve(SKILL_DIR, '..', '..')); // the plugin'
 const TYPES = ['designer', 'lead', 'investigator', 'implementer', 'test-writer', 'reviewer', 'helper'];
 const agentFile = (type) => `agent-swarm-${type}.md`;
 const ccType = (type) => `agent-swarm:agent-swarm-${type}`;
+
+// The tests of the file run at the same time, and so do the node processes of the cases that start one (at most SPAWN_LIMIT at once):
+// `test` collects the tests, and the describe at the end of the file runs them with a concurrency. A case waits for its own process
+// only, and no case reads a folder or a variable that another one changes.
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const SPAWN_LIMIT = 2;
+let running = 0;
+const waiting = [];
+/** `node file args` with `input` on stdin: { status, signal, stdout, stderr, error }; the run starts when fewer than SPAWN_LIMIT of this file's runs are going. */
+async function runNode(args, { input, env, cwd, timeout }) {
+  if (running >= SPAWN_LIMIT) await new Promise((resolve) => waiting.push(resolve));
+  else running += 1;
+  try {
+    return await new Promise((resolve) => {
+      const out = { stdout: '', stderr: '' };
+      const child = spawn(process.execPath, args, { env, cwd, timeout, windowsHide: true });
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { out.stdout += chunk; });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { out.stderr += chunk; });
+      child.stdin.on('error', () => {});
+      child.on('error', (error) => resolve({ ...out, status: null, signal: null, error }));
+      child.on('close', (status, signal) => resolve({ ...out, status, signal }));
+      child.stdin.end(input);
+    });
+  } finally {
+    const next = waiting.shift();
+    if (next) next(); else running -= 1;
+  }
+}
 
 const roots = [];
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
@@ -81,7 +110,7 @@ function snapshot(dir) {
   return out;
 }
 
-test('B1 make-agents.mjs, run on a copy of the plugin with no agents/ folder, writes `background: true` into the frontmatter of the seven files; a second run changes no file (the second-run part keeps)', () => {
+test('B1 make-agents.mjs, run on a copy of the plugin with no agents/ folder, writes `background: true` into the frontmatter of the seven files; a second run changes no file (the second-run part keeps)', async () => {
   const tmp = tempRoot();
   const repo = join(tmp, 'repo');
   const home = join(tmp, 'home');
@@ -93,15 +122,15 @@ test('B1 make-agents.mjs, run on a copy of the plugin with no agents/ folder, wr
   const skill = join(repo, 'skills', 'agent-swarm');
   const env = { ...process.env, DSH_HOME: home, HOME: home, USERPROFILE: home };
   for (const name of Object.keys(env)) if (/^(CLAUDE_PLUGIN_OPTION_|CLAUDE_CONFIG_DIR$|AGENT_SWARM_SETTINGS$)/i.test(name)) delete env[name];
-  const build = (label) => {
-    const r = spawnSync(process.execPath, [join(skill, 'scripts', 'make-agents.mjs')], { cwd: skill, env, encoding: 'utf8', timeout: 120000 });
+  const build = async (label) => {
+    const r = await runNode([join(skill, 'scripts', 'make-agents.mjs')], { cwd: skill, env, timeout: 120000 });
     assert.equal(r.status, 0, `${label}: make-agents.mjs exited ${r.status}: ${r.error ?? r.stderr}`);
   };
-  build('first run');
+  await build('first run');
   assert.deepEqual(readdirSync(join(repo, 'agents')).sort(), TYPES.map(agentFile).sort(), 'the files the first run wrote');
   assert.deepEqual(lackingBackground(join(repo, 'agents')), [], 'the files the first run wrote');
   const afterFirst = snapshot(repo);
-  build('second run');
+  await build('second run');
   assert.deepEqual(snapshot(repo), afterFirst, 'the second run changed a file');
 });
 
@@ -166,7 +195,7 @@ let guardWork = null;
 /** The `tool_input` of an Agent call that no check of the guard refuses; `over` changes fields. */
 const agentCall = (over = {}) => ({ description: 'a kid', prompt: PIECE_PROMPT, subagent_type: ccType('implementer'), run_in_background: true, ...over });
 /** `node cc-hook.mjs dispatch-guard.mjs` with the PreToolUse payload of an Agent call; `top` adds fields at the payload's top (a called agent's call has agent_id and agent_type). */
-function runGuard(toolInput, top = {}) {
+async function runGuard(toolInput, top = {}) {
   if (!guardWork) {
     const tmp = tempRoot();
     mkdirSync(join(tmp, 'work', 'plan'), { recursive: true });
@@ -180,8 +209,8 @@ function runGuard(toolInput, top = {}) {
     session_id: FAKE_SESSION, cwd: guardWork.cwd, permission_mode: 'default', hook_event_name: 'PreToolUse',
     tool_name: 'Agent', tool_input: toolInput, tool_use_id: 'toolu_000000000000000000000001', ...top,
   };
-  const r = spawnSync(process.execPath, [join(SCRIPTS, 'cc-hook.mjs'), 'dispatch-guard.mjs'], {
-    input: JSON.stringify(payload), env, cwd: guardWork.cwd, encoding: 'utf8', timeout: 60000,
+  const r = await runNode([join(SCRIPTS, 'cc-hook.mjs'), 'dispatch-guard.mjs'], {
+    input: JSON.stringify(payload), env, cwd: guardWork.cwd, timeout: 60000,
   });
   if (r.error) throw r.error;
   return r;
@@ -193,13 +222,13 @@ function refusalOf(r) {
   const out = JSON.parse(r.stdout).hookSpecificOutput;
   return out.permissionDecision === 'deny' ? out.permissionDecisionReason : null;
 }
-const refusal = (toolInput, top) => refusalOf(runGuard(toolInput, top));
+const refusal = async (toolInput, top) => refusalOf(await runGuard(toolInput, top));
 
-test('B8 guard: an Agent call with a Piece: line, one of the seven types and run_in_background false (or the text "false") is not refused, from a main session and from a called agent', () => {
+test('B8 guard: an Agent call with a Piece: line, one of the seven types and run_in_background false (or the text "false") is not refused, from a main session and from a called agent', async () => {
   // Controls: the same call with run_in_background true passes (so the call is right in every other check), and the call with no
   // Piece: line is refused in this run (so a refusal shows when there is one).
-  assert.equal(refusal(agentCall()), null, 'control: the call with run_in_background true');
-  assert.match(refusal(agentCall({ prompt: 'Task: add the test', run_in_background: false })) ?? '', /no "Piece:" line/, 'control: a refusal shows in this run');
+  assert.equal(await refusal(agentCall()), null, 'control: the call with run_in_background true');
+  assert.match(await refusal(agentCall({ prompt: 'Task: add the test', run_in_background: false })) ?? '', /no "Piece:" line/, 'control: a refusal shows in this run');
   const CALLED = { agent_id: FAKE_AGENT, agent_type: ccType('lead') };
   const cases = TYPES.map((type) => ({ label: `${type}, main session, false`, input: agentCall({ subagent_type: ccType(type), run_in_background: false }), top: {} }));
   cases.push(
@@ -207,15 +236,15 @@ test('B8 guard: an Agent call with a Piece: line, one of the seven types and run
     { label: 'implementer, main session, text "false"', input: agentCall({ run_in_background: 'false' }), top: {} },
     { label: 'implementer, called agent, text "false"', input: agentCall({ run_in_background: 'false' }), top: CALLED },
   );
+  const reasons = await Promise.all(cases.map(({ input, top }) => refusal(input, top)));
   const refused = [];
-  for (const { label, input, top } of cases) {
-    const reason = refusal(input, top);
-    if (reason !== null) refused.push(`${label}: ${reason.slice(0, 90)}`);
-  }
+  cases.forEach(({ label }, i) => { if (reasons[i] !== null) refused.push(`${label}: ${reasons[i].slice(0, 90)}`); });
   assert.deepEqual(refused, []);
 });
 
-test('B8 keeps: the guard still refuses an Agent call with no Piece: line and an Agent call of a type outside the seven (general-purpose), also when run_in_background is false', () => {
-  assert.match(refusal(agentCall({ prompt: 'Task: add the test\nAcceptance: pytest passes', run_in_background: false })) ?? '', /the Agent prompt has no "Piece:" line/, 'no Piece: line');
-  assert.match(refusal(agentCall({ subagent_type: 'general-purpose', run_in_background: false })) ?? '', /the Agent call names subagent_type "general-purpose"/, 'type general-purpose');
+test('B8 keeps: the guard still refuses an Agent call with no Piece: line and an Agent call of a type outside the seven (general-purpose), also when run_in_background is false', async () => {
+  assert.match(await refusal(agentCall({ prompt: 'Task: add the test\nAcceptance: pytest passes', run_in_background: false })) ?? '', /the Agent prompt has no "Piece:" line/, 'no Piece: line');
+  assert.match(await refusal(agentCall({ subagent_type: 'general-purpose', run_in_background: false })) ?? '', /the Agent call names subagent_type "general-purpose"/, 'type general-purpose');
 });
+
+describe('cc-native-fields', { concurrency: 16 }, () => { for (const [name, fn] of tests) nodeTest(name, fn); });

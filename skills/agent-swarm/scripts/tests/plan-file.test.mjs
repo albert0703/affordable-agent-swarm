@@ -1,9 +1,17 @@
 // Tests for ../plan-file.mjs (hook A, UserPromptSubmit) and ../plan-make.mjs (the command that makes a session's own
 // plan file), rows T1-T17, T27-T37, T38-T41 and T44-T51 of the spec of the plan hooks and of later decisions
 // (T18-T26, T42, T43 and T52 are in plan-dispatch.test.mjs).
-// Each test spawns the hook with a payload on stdin, as the Claude Code hooks bridge sends it, in a folder under the
-// temp folder made per test: `cwd`, and the state folder PLAN_FILE_STATE_DIR. The clock is PLAN_FILE_NOW.
-// The local time the hooks show is checked against Windows (powershell.exe), not against node.
+// Each test works in a folder under the temp folder made per test: `cwd`, and the state folder PLAN_FILE_STATE_DIR. The clock is
+// PLAN_FILE_NOW. What a hook decides is run in this process: `run` calls planFileAnswer or planDispatchAnswer of plan-lib.mjs, the
+// functions plan-file.mjs and plan-dispatch.mjs run, with the payload and the env a hook run has, and `runMake` calls makeOwnPlan,
+// which plan-make.mjs runs. The cases that need a process run one (`runProcess`, `runMakeProcess`, `viaBridge`, `makeViaBridge`,
+// with `spawnP`): stdin and stdout of a hook (T6, T27), the bridge's command form (T27, T28), the command's exit code and stderr
+// (T30, T31), its --id argument (no switch d1), two runs at one moment (T29), a powershell.exe that fails or hangs (T49). The tests are in one suite that runs its
+// tests at the same time: a test that works in process runs to its end before the next one starts, and a test that runs a process
+// waits for it without holding the others.
+// The local time the hooks show is checked against Windows (powershell.exe), not against node, in T1, T28, T29 and T30. The other cases run with
+// PLAN_FILE_CLOCK=node (plan-lib.mjs): the time is node's own, no powershell.exe is started, and the expected text is nodeLocal. T41 (the count of
+// starts) and T49 (powershell.exe that fails or hangs) set no PLAN_FILE_CLOCK.
 // Changed for the spec file per step (the install spec of the plan hooks): the scripts make
 // PLAN.md alone, a spec file SPEC-<id>.md is written by the session, and line 1 of hook A names the spec files that stand.
 // Changed for the rule of spec M1 (no plan hook reads `<cwd>\plan\hooks-on`): the folders the
@@ -18,16 +26,18 @@
 // writePlan is the folder of the install before this change, PLAN.md alone, and stays as it was. T16d, T16e, T16f and T16g
 // hold the clean up of the folder with the `.gitignore`, and T60 and T61 the making in a git repository.
 // Run: node --test tests\plan-file.test.mjs
-import { test, after } from 'node:test';
+import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, realpathSync, openSync, closeSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { planFileAnswer, powershellStarts, makePlan, sessionPaths, makeOwnPlan } from '../plan-lib.mjs';
+import {
+  planFileAnswer, planDispatchAnswer, powershellStarts, makePlan, sessionPaths, makeOwnPlan, logError, takeNotes,
+} from '../plan-lib.mjs';
 
 const CH = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK_A = join(CH, 'plan-file.mjs');
@@ -114,12 +124,53 @@ function winLocal(iso) {
   }
   return localCache.get(iso);
 }
+
+/**
+ * One spawn that the test waits for without holding the others: resolves with `{ status, stdout, stderr }` when the child closes. `input`
+ * is its stdin, given as a file: a child that reads its stdin to the end would otherwise wait for this process's event loop to close a pipe,
+ * and the loop is held while a test that works in this process runs.
+ */
+function spawnP(cmd, args, { input = '', cwd, env } = {}) {
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), 'plan-file-stdin-'));
+  roots.push(root);
+  writeFileSync(join(root, 'stdin'), input);
+  const fd = openSync(join(root, 'stdin'), 'r');
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(cmd, args, { cwd, env, stdio: [fd, 'pipe', 'pipe'] });
+    } catch (e) {
+      reject(e);
+      return;
+    } finally {
+      closeSync(fd);
+    }
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+/** Node's own local time of an instant, `yyyy-MM-dd HH:mm`: the text plan-lib.mjs writes under PLAN_FILE_CLOCK=node (its nodeLocal). */
+function nodeLocal(iso) {
+  const d = new Date(iso);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
 /** The template with its three fields filled, as a new PLAN.md must be: {spec-template} gets the absolute path of spec-template.md. */
 const filledTemplate = (sid, time) => TEMPLATE.replace('{session}', sid).replace('{time}', time).replace('{spec-template}', SPEC_TEMPLATE_PATH);
 
-function envFor(w, { now = NOW, env = {} } = {}) {
+/** The env of a process run: the state folder, the clock `now` (null: none), and PLAN_FILE_CLOCK=node unless `windows` (the case reads Windows's time through powershell.exe). */
+function envFor(w, { now = NOW, env = {}, windows = false } = {}) {
   const e = { ...process.env, PLAN_FILE_STATE_DIR: w.state, ...env };
   if (now === null) delete e.PLAN_FILE_NOW; else e.PLAN_FILE_NOW = now;
+  if (windows) delete e.PLAN_FILE_CLOCK; else e.PLAN_FILE_CLOCK = 'node';
   return e;
 }
 const ups = (sid, w, extra = {}) => ({
@@ -130,17 +181,52 @@ const pre = (sid, w, toolInput = {}, extra = {}) => ({
   tool_use_id: 'call-1', cwd: w.cwd, ...extra,
 });
 
-/** One run of a hook with node directly; `raw` replaces the payload text, `bom` puts a byte-order mark before it. */
-function run(hook, payload, w, { now = NOW, raw, bom = false, env } = {}) {
+/** `fn` with the env of a hook run for `w` and the clock `now` (null: no PLAN_FILE_NOW), PLAN_FILE_CLOCK=node unless `windows`; plan-lib.mjs reads these from the env at each call. The env is put back after. */
+function inEnv(w, now, fn, { windows = false } = {}) {
+  const names = ['PLAN_FILE_STATE_DIR', 'PLAN_FILE_NOW', 'PLAN_FILE_CLOCK'];
+  const saved = names.map((name) => process.env[name]);
+  process.env.PLAN_FILE_STATE_DIR = w.state;
+  if (now === null) delete process.env.PLAN_FILE_NOW; else process.env.PLAN_FILE_NOW = now;
+  if (windows) delete process.env.PLAN_FILE_CLOCK; else process.env.PLAN_FILE_CLOCK = 'node';
+  try { return fn(); } finally {
+    names.forEach((name, i) => { if (saved[i] === undefined) delete process.env[name]; else process.env[name] = saved[i]; });
+  }
+}
+
+/** The script and the function each hook runs: plan-file.mjs and plan-dispatch.mjs call runHook(name, answer) of plan-lib.mjs with these. */
+const HOOK_ANSWERS = new Map([[HOOK_A, ['plan-file.mjs', planFileAnswer]], [HOOK_B, ['plan-dispatch.mjs', planDispatchAnswer]]]);
+/**
+ * One run of a hook in this process: its answer function called with the payload (as JSON gives it), as runHook (plan-lib.mjs) does after it has read
+ * stdin: an error is logged and gives no byte, the notes the run took are logged, the output is the answer or nothing. Result shaped like a spawn's.
+ */
+function run(hook, payload, w, { now = NOW, windows = false } = {}) {
+  const [name, answer] = HOOK_ANSWERS.get(hook);
+  return inEnv(w, now, () => {
+    const input = JSON.parse(JSON.stringify(payload));
+    const sessionId = typeof input.session_id === 'string' ? input.session_id : '';
+    takeNotes();
+    let out = null;
+    try {
+      out = answer(input);
+    } catch (e) {
+      out = null;
+      logError(name, sessionId, `${e?.message ?? e}${e?.code ? ` (${e.code})` : ''}`);
+    }
+    for (const n of takeNotes()) logError(name, sessionId, n);
+    return { status: 0, stdout: out || '', stderr: '' };
+  }, { windows });
+}
+/** One run of a hook as a process with node directly (async); `raw` replaces the payload text, `bom` puts a byte-order mark before it. */
+async function runProcess(hook, payload, w, { now = NOW, raw, bom = false, env } = {}) {
   const input = raw !== undefined ? raw : (bom ? '\uFEFF' : '') + JSON.stringify(payload);
-  const r = spawnSync(process.execPath, [hook], { input, env: envFor(w, { now, env }), encoding: 'utf8' });
+  const r = await spawnP(process.execPath, [hook], { input, env: envFor(w, { now, env }) });
   assert.equal(r.status, 0, `hook exited ${r.status}: ${r.stderr}`);
   return r;
 }
-/** The same run through the bridge's command form: pwsh -NoLogo -NoProfile -NonInteractive -Command "node \"<hook>\"". */
-function viaBridge(hook, payload, w, { now = NOW } = {}) {
-  const r = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `node "${hook}"`],
-    { input: JSON.stringify(payload), env: envFor(w, { now }), encoding: 'utf8' });
+/** The same run through the bridge's command form (async): pwsh -NoLogo -NoProfile -NonInteractive -Command "node \"<hook>\"". */
+async function viaBridge(hook, payload, w, { now = NOW } = {}) {
+  const r = await spawnP('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `node "${hook}"`],
+    { input: JSON.stringify(payload), env: envFor(w, { now }) });
   assert.equal(r.status, 0, `bridge form exited ${r.status}: ${r.stderr}`);
   return r;
 }
@@ -159,14 +245,26 @@ const denyOf = (r) => {
   return out.hookSpecificOutput.permissionDecisionReason;
 };
 
-/** The command plan-make.mjs, started in `w.cwd`; the env gets DSH_SESSION_ID `id` (deleted when undefined), and no CLAUDE_CODE_SESSION_ID (a run inside a Claude Code session has it; the command takes it as the id when there is no other). */
-function runMake(w, id, { now = NOW, cwd = w.cwd } = {}) {
-  const env = envFor(w, { now });
+/** The env of the command in `w`: DSH_SESSION_ID `id` (deleted when undefined), and no CLAUDE_CODE_SESSION_ID (a run inside a Claude Code session has it; the command takes it as the id when there is no other). */
+function makeEnv(w, id, now, windows = false) {
+  const env = envFor(w, { now, windows });
   delete env.DSH_SESSION_ID;
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.CLAUDECODE; // a run inside a Claude Code session has it: with DSH_SESSION_ID not set it picks Claude Code's text, and these tests hold DSH's
   if (id !== undefined) env.DSH_SESSION_ID = id;
-  return spawnSync(process.execPath, [MAKE], { cwd, env, encoding: 'utf8' });
+  return env;
+}
+/**
+ * The command plan-make.mjs in this process, in `w.cwd`: makeOwnPlan of plan-lib.mjs with the arguments (`argv`) and the env of the command, and what the script
+ * does with its answer: `out` joined by line ends on stdout, `err` on stderr, `code` the exit code. Result shaped like a spawn's.
+ */
+function runMake(w, id, { now = NOW, cwd = w.cwd, argv = [] } = {}) {
+  const r = inEnv(w, now, () => makeOwnPlan(makeEnv(w, id, now), cwd, argv));
+  return { status: r.code, stdout: r.out.length > 0 ? `${r.out.join('\n')}\n` : '', stderr: r.err ? `${r.err}\n` : '' };
+}
+/** The command as a process, started in `w.cwd` (async); same env as runMake. */
+function runMakeProcess(w, id, { now = NOW, cwd = w.cwd, windows = false } = {}) {
+  return spawnP(process.execPath, [MAKE], { cwd, env: makeEnv(w, id, now, windows) });
 }
 /** The plan of the session `sid` made with the command, for a test that needs a plan hook A did not make; asserts exit 0. */
 function makeFor(w, sid, now = NOW) {
@@ -174,11 +272,11 @@ function makeFor(w, sid, now = NOW) {
   assert.equal(r.status, 0, r.stderr);
   return r;
 }
-/** The command through the bridge's command form, with the clock of the machine (no PLAN_FILE_NOW). */
-function makeViaBridge(w, sid) {
-  const env = envFor(w, { now: null });
+/** The command through the bridge's command form, with the clock of the machine (no PLAN_FILE_NOW) (async). */
+async function makeViaBridge(w, sid) {
+  const env = envFor(w, { now: null, windows: true });
   env.DSH_SESSION_ID = sid;
-  const r = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `node "${MAKE}"`], { cwd: w.cwd, env, encoding: 'utf8' });
+  const r = await spawnP('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `node "${MAKE}"`], { cwd: w.cwd, env });
   assert.equal(r.status, 0, `bridge form exited ${r.status}: ${r.stderr}`);
   return r;
 }
@@ -252,13 +350,18 @@ const expectedR2 = (w, id8, sid, n, k, file, specName = null) => [
   `He asked to pass the review: write his words and their seq into ${reviewPath(w, id8, n)}, then send this call again.`,
 ].join('\n');
 
+// The tests below run at the same time in one suite (the body is not indented, to keep the diff of the tests small). A test that works in
+// this process runs to its end before another starts, because it makes no `await`: the env it sets for plan-lib.mjs (inEnv) is put back
+// before any other test runs. A test that runs a process waits for it with `await`, and the others go on.
+describe('plan-file.mjs, plan-dispatch.mjs and plan-make.mjs', { concurrency: true }, () => {
+
 // ---- hook A: when it acts, what it makes ---------------------------------------------------------------------------
 
 // R1: at the next message of a session the human talks to that has no plan, hook A makes PLAN.md in the folder
 // the session works in. The folders of these tests carry no `plan\hooks-on`: R2 lets no file in the folder turn hook A on or off.
 test('T1: A, id session-<uuid>, no plan and no record: PLAN.md made beside a .gitignore, with the path of spec-template.md in its header; line 1 (made now, no spec beside it), a Not filled in line, no last line; a made record with no specHash', () => {
   const w = mkWork();
-  const ls = linesOf(run(HOOK_A, ups(SID, w), w));
+  const ls = linesOf(run(HOOK_A, ups(SID, w), w, { windows: true }));  // reads Windows's time through powershell.exe
   assert.notEqual(ls, null, 'hook A printed no byte for a session with no plan');
   const file = planFile(w, ID8);
   assert.ok(existsSync(file), 'PLAN.md is made');
@@ -331,14 +434,15 @@ test('T4: A, a session the human talks to with no plan file and no record, no pl
 
 // T5 (hooks-on with `except <id8>`: no byte) is gone: the rule ends it; `no switch c1` to `c5` hold that the file and the line change nothing.
 
-test('T6: A, payload with no cwd; stdin that is no JSON; stdin with a BOM before a good payload', () => {
+test('T6: A, payload with no cwd; stdin that is no JSON; stdin with a BOM before a good payload', async () => {
+  // a process each: the case is what the script does with its stdin
   const w = mkWork();
-  const noCwd = run(HOOK_A, ups(SID, w, { cwd: undefined }), w);
+  const noCwd = await runProcess(HOOK_A, ups(SID, w, { cwd: undefined }), w);
   assert.equal(noCwd.stdout, '');
   assert.deepEqual(planFolders(w), []);
   assert.ok(!existsSync(join(w.state, 'errors.log')), 'a payload with no cwd is no error');
 
-  const noJson = run(HOOK_A, null, w, { raw: 'this is { not json' });
+  const noJson = await runProcess(HOOK_A, null, w, { raw: 'this is { not json' });
   assert.equal(noJson.stdout, '');
   const log = readFileSync(join(w.state, 'errors.log'), 'utf8').trim().split('\n');
   assert.equal(log.length, 1);
@@ -346,9 +450,9 @@ test('T6: A, payload with no cwd; stdin that is no JSON; stdin with a BOM before
 
   const w2 = mkWork();
   makeFor(w2, SID);
-  const bom = run(HOOK_A, ups(SID, w2), w2, { bom: true });
+  const bom = await runProcess(HOOK_A, ups(SID, w2), w2, { bom: true });
   assert.deepEqual(linesOf(bom).slice(0, 1), [line1Of(w2, ID8)]);
-  assert.equal(readFileSync(planFile(w2, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)));
+  assert.equal(readFileSync(planFile(w2, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW)));
   assert.equal(records(w2, SID).length, 1);
 });
 
@@ -647,18 +751,17 @@ test('T17: A for a session whose last record is cleaned: the plan file is made a
   const ls = linesOf(run(HOOK_A, ups(SID, w), w));
   assert.notEqual(ls, null, 'hook A printed no byte for a session whose plan was cleaned up');
   assert.equal(ls[0], line1Of(w, ID8, { plan: true }));
-  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)));
+  assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW)));
   assert.deepEqual(records(w, SID).map((x) => x.event), ['made', 'cleaned', 'made']);
 });
 
 // ---- the bridge's command form, the time, two runs at once ---------------------------------------------------------
 
-test('T27: A, one run, and B, one run, through the command form of the bridge: the same stdout as the direct run; exit 0', () => {
+test('T27: A, one run, and B, one run, through the command form of the bridge: the same stdout as the direct run; exit 0', async () => {
   // Hook A: the plan made by the command, the same folder and clock for both runs.
   const w = mkWork();
   makeFor(w, SID);
-  const bridgeA = viaBridge(HOOK_A, ups(SID, w), w);
-  const directA = run(HOOK_A, ups(SID, w), w);
+  const [bridgeA, directA] = await Promise.all([viaBridge(HOOK_A, ups(SID, w), w), runProcess(HOOK_A, ups(SID, w), w)]);
   assert.equal(bridgeA.status, 0);
   assert.notEqual(directA.stdout, '');
   assert.equal(bridgeA.stdout, directA.stdout);
@@ -667,16 +770,15 @@ test('T27: A, one run, and B, one run, through the command form of the bridge: t
   const wb = mkWork();
   writePlan(wb, ID8, planText({ tail: stepBlock(1, ['implementer', 'reviewer']) }));
   const payload = pre(SID, wb, { description: 'x', prompt: 'agent-swarm: implementer\nTask: x' });
-  const bridgeB = viaBridge(HOOK_B, payload, wb);
-  const directB = run(HOOK_B, payload, wb);
+  const [bridgeB, directB] = await Promise.all([viaBridge(HOOK_B, payload, wb), runProcess(HOOK_B, payload, wb)]);
   assert.equal(denyOf(directB), expectedR2(wb, ID8, SID, 1, 2, planFile(wb, ID8)));
   assert.equal(bridgeB.stdout, directB.stdout);
 });
 
-test('T28: the time (section 9): the command through the command form with no PLAN_FILE_NOW: the Holder time is within one minute of Get-Date', () => {
+test('T28: the time (section 9): the command through the command form with no PLAN_FILE_NOW: the Holder time is within one minute of Get-Date', async () => {
   // Cause: node's local time is one hour off Windows's on a PC whose zone node reads another way (see plan-lib.mjs, header).
-  const getDate = () => {
-    const r = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Get-Date -Format "yyyy-MM-dd HH:mm"'], { encoding: 'utf8' });
+  const getDate = async () => {
+    const r = await spawnP('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Get-Date -Format "yyyy-MM-dd HH:mm"']);
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
@@ -686,9 +788,9 @@ test('T28: the time (section 9): the command through the command form with no PL
     return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) / 60000;
   };
   const w = mkWork();
-  const before = getDate();
-  const r = makeViaBridge(w, SID);
-  const after = getDate();
+  const before = await getDate();
+  const r = await makeViaBridge(w, SID);
+  const after = await getDate();
   const holder = /^Holder: .+, since (\d{4}-\d\d-\d\d \d\d:\d\d)\./m.exec(readFileSync(planFile(w, ID8), 'utf8'));
   assert.ok(holder, 'the Holder line has a time');
   assert.ok(minutes(holder[1]) >= minutes(before) - 1 && minutes(holder[1]) <= minutes(after) + 1,
@@ -698,16 +800,7 @@ test('T28: the time (section 9): the command through the command form with no PL
 
 test('T29: two runs of the command for one session started at the same moment, no plan: one PLAN.md equal to the template filled, one .gitignore and no other file; the two runs exit 0; one says made now', async () => {
   const w = mkWork();
-  const start = () => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [MAKE], { cwd: w.cwd, env: { ...envFor(w), DSH_SESSION_ID: SID }, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (d) => { stdout += d; });
-    child.stderr.on('data', (d) => { stderr += d; });
-    child.on('error', reject);
-    child.on('close', (status) => resolve({ status, stdout, stderr }));
-    child.stdin.end();
-  });
+  const start = () => spawnP(process.execPath, [MAKE], { cwd: w.cwd, env: { ...envFor(w, { windows: true }), DSH_SESSION_ID: SID } });
   const runs = await Promise.all([start(), start()]);
   for (const r of runs) assert.equal(r.status, 0, r.stderr);
   assert.equal(runs.filter((r) => r.stdout.includes('(made now)')).length, 1, 'one run made it, the other found it');
@@ -722,70 +815,69 @@ test('T29: two runs of the command for one session started at the same moment, n
 // ---- the plan folder in a git repository -----------------------------------------------------------------------------
 
 const HAVE_GIT = spawnSync('git', ['--version']).status === 0;
-/** `git <args>` in `dir` with no config of the user's (a global ignore file could hide `plan\`); asserts exit 0; the stdout. */
-function git(dir, ...args) {
+/** `git <args>` in `dir` with no config of the user's (a global ignore file could hide `plan\`); asserts exit 0; the stdout (async). */
+async function git(dir, ...args) {
   const home = dirname(dir);
   const config = join(home, 'gitconfig');
   if (!existsSync(config)) writeFileSync(config, '');
-  const r = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+  const r = await spawnP('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
     cwd: dir,
-    encoding: 'utf8',
     env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1' },
   });
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
   return r.stdout;
 }
 /** A folder per test that is a git repository with one commit (a README) and no `plan\` in it. */
-function mkRepo() {
+async function mkRepo() {
   const w = mkBare();
-  git(w.cwd, 'init', '-q');
+  await git(w.cwd, 'init', '-q');
   writeFileSync(join(w.cwd, 'README.md'), 'x\n');
-  git(w.cwd, 'add', '-A');
-  git(w.cwd, 'commit', '-q', '-m', 'first');
+  await git(w.cwd, 'add', '-A');
+  await git(w.cwd, 'commit', '-q', '-m', 'first');
   return w;
 }
 
-test('T60: in a fresh git repository `git status --porcelain` is empty after plan-make.mjs, after hook A and after hook B (a repository each), and the folder holds PLAN.md and .gitignore; control: PLAN.md alone, as the install before this change made it, is listed as untracked', { skip: !HAVE_GIT && 'git is not installed' }, () => {
+test('T60: in a fresh git repository `git status --porcelain` is empty after plan-make.mjs, after hook A and after hook B (a repository each), and the folder holds PLAN.md and .gitignore; control: PLAN.md alone, as the install before this change made it, is listed as untracked', { skip: !HAVE_GIT && 'git is not installed' }, async () => {
   const makers = {
     'plan-make.mjs': (w) => makeFor(w, SID),
     'hook A': (w) => run(HOOK_A, ups(SID, w), w),
     'hook B': (w) => run(HOOK_B, pre(SID, w, { description: 'x', prompt: 'agent-swarm: implementer\nTask: x' }), w),
   };
-  for (const [name, make] of Object.entries(makers)) {
-    const w = mkRepo();
+  await Promise.all(Object.entries(makers).map(async ([name, make]) => {
+    const w = await mkRepo();
     make(w);
     assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md'], `the plan is made: ${name}`);
-    assert.equal(git(w.cwd, 'status', '--porcelain'), '', `git lists nothing: ${name}`);
-    assert.equal(git(w.cwd, 'status', '--porcelain', '--ignored').trim(), '!! plan/', `git lists the folder as ignored: ${name}`);
-  }
-  const old = mkRepo();
+    assert.equal(await git(w.cwd, 'status', '--porcelain'), '', `git lists nothing: ${name}`);
+    assert.equal((await git(w.cwd, 'status', '--porcelain', '--ignored')).trim(), '!! plan/', `git lists the folder as ignored: ${name}`);
+  }));
+  const old = await mkRepo();
   writePlan(old, ID8, filledTemplate(SID, '2026-12-02 07:00'));
-  assert.equal(git(old.cwd, 'status', '--porcelain').trim(), '?? plan/', 'control: a plan folder with PLAN.md alone is untracked');
+  assert.equal((await git(old.cwd, 'status', '--porcelain')).trim(), '?? plan/', 'control: a plan folder with PLAN.md alone is untracked');
 });
 
-test('T61: a .gitignore of the user in plan\\ and one at the top of the repository keep their bytes when hook A makes a plan; plan\\ gets no .gitignore of ours, the plan folder gets one with the line `*`; git status is empty', { skip: !HAVE_GIT && 'git is not installed' }, () => {
-  const w = mkRepo();
+test('T61: a .gitignore of the user in plan\\ and one at the top of the repository keep their bytes when hook A makes a plan; plan\\ gets no .gitignore of ours, the plan folder gets one with the line `*`; git status is empty', { skip: !HAVE_GIT && 'git is not installed' }, async () => {
+  const w = await mkRepo();
   const top = 'node_modules\n';
   const inPlan = 'keep-me\r\nthis\n';
   writeFileSync(join(w.cwd, '.gitignore'), top);
   mkdirSync(join(w.cwd, 'plan'));
   writeFileSync(join(w.cwd, 'plan', '.gitignore'), inPlan);
-  git(w.cwd, 'add', '-A');
-  git(w.cwd, 'commit', '-q', '-m', 'ignore files');
+  await git(w.cwd, 'add', '-A');
+  await git(w.cwd, 'commit', '-q', '-m', 'ignore files');
   run(HOOK_A, ups(SID, w), w);
   assert.equal(readFileSync(join(w.cwd, '.gitignore'), 'utf8'), top, 'the .gitignore at the top of the repository');
   assert.equal(readFileSync(join(w.cwd, 'plan', '.gitignore'), 'utf8'), inPlan, 'the .gitignore of the user in plan\\');
   assert.deepEqual(readdirSync(join(w.cwd, 'plan')).sort(), ['.gitignore', ID8], 'plan\\ holds the user\'s file and the plan folder');
   assert.deepEqual(readdirSync(planDir(w, ID8)).sort(), ['.gitignore', 'PLAN.md']);
   assert.equal(readFileSync(join(planDir(w, ID8), '.gitignore'), 'utf8'), '*\n');
-  assert.equal(git(w.cwd, 'status', '--porcelain'), '', 'git lists nothing');
+  assert.equal(await git(w.cwd, 'status', '--porcelain'), '', 'git lists nothing');
 });
 
 // ---- section 12: the command, and the hooks on a subagent that made its plan with it ---------------------------------
 
-test('T30: the command, DSH_SESSION_ID a bare uuid, no plan: PLAN.md and a .gitignore, the uuid in the Holder line, made now, a made record with no specHash in <uuid>.jsonl; then it was there, bytes as before', () => {
+test('T30: the command, DSH_SESSION_ID a bare uuid, no plan: PLAN.md and a .gitignore, the uuid in the Holder line, made now, a made record with no specHash in <uuid>.jsonl; then it was there, bytes as before', async () => {
   const w = mkWork();
-  const first = runMake(w, SUB);
+  const first = await runMakeProcess(w, SUB, { windows: true });
   assert.equal(first.status, 0, first.stderr);
   const file = planFile(w, SUB8);
   assert.equal(first.stdout, `Plan of this session: ${file} (made now).\n`);
@@ -796,24 +888,24 @@ test('T30: the command, DSH_SESSION_ID a bare uuid, no plan: PLAN.md and a .giti
   assert.ok(text.includes(`written by ${SPEC_TEMPLATE_PATH}.`), 'the path of spec-template.md stands in the Holder line');
   assert.deepEqual(records(w, SUB), [{ event: 'made', time: NOW, local: winLocal(NOW), cwd: w.cwd, hash: sha(text) }]);
   assert.deepEqual(stateFiles(w), [`${SUB}.jsonl`]);
-  const second = runMake(w, SUB, { now: NOW2 });
+  const second = await runMakeProcess(w, SUB, { now: NOW2, windows: true });
   assert.equal(second.status, 0, second.stderr);
   assert.equal(second.stdout, `Plan of this session: ${file} (it was there).\n`);
   assert.equal(readFileSync(file, 'utf8'), text);
   assert.equal(records(w, SUB).length, 1);
 });
 
-test('T31: the command with no DSH_SESSION_ID; with DSH_SESSION_ID=abc: exit 1, a line on stderr, no folder, both times', () => {
-  for (const id of [undefined, 'abc']) {
+test('T31: the command with no DSH_SESSION_ID; with DSH_SESSION_ID=abc: exit 1, a line on stderr, no folder, both times', async () => {
+  await Promise.all([undefined, 'abc'].map(async (id) => {
     const w = mkWork();
-    const r = runMake(w, id);
+    const r = await runMakeProcess(w, id);
     assert.equal(r.status, 1, String(id));
     assert.equal(r.stdout, '', String(id));
     assert.equal(r.stderr.trim().split('\n').length, 1, `one line on stderr: ${r.stderr}`);
     assert.match(r.stderr, /session id/);
     assert.deepEqual(planFolders(w), [], String(id));
     assert.ok(!existsSync(join(w.state, 'errors.log')), 'no line in errors.log');
-  }
+  }));
 });
 
 // T32 (the command with no hooks-on: the file is made and a second line says the plan hooks are off) is gone: the rule ends the
@@ -898,7 +990,7 @@ test('T38: A, a state file with a map record after made (as an earlier version w
   assert.deepEqual(records(w, SID).map((r) => r.event), ['made', 'map']);
   rmSync(planDir(w, ID8), { recursive: true, force: true });           // the session removes its folder
   const ls = linesOf(run(HOOK_A, ups(SID, w), w));
-  assert.deepEqual(ls, [line1bOf(winLocal(at(NOW, -2)))]);
+  assert.deepEqual(ls, [line1bOf(nodeLocal(at(NOW, -2)))]);
   assert.deepEqual(planFolders(w), [], 'no folder made');
   assert.deepEqual(records(w, SID).map((r) => r.event), ['made', 'map'], 'no record written');
 });
@@ -1048,7 +1140,7 @@ test('T46: the plan made at P, then P (or the plan folder of P) removed, then A 
     assert.notEqual(ls, null, `hook A printed no byte in Q: ${name}`);
     assert.deepEqual(ls.slice(0, 1), [line1Of(wq, ID8, { plan: true })], name);
     assert.ok(!ls.some((l) => l.startsWith('This session has no plan file')), `${name}: ${ls.join('\n')}`);
-    assert.equal(readFileSync(planFile(wq, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW2)), name);
+    assert.equal(readFileSync(planFile(wq, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW2)), name);
     assert.deepEqual(records(w, SID).map((x) => [x.event, x.cwd]), [['made', w.cwd], ['made', wq.cwd]], name);
     // the next message at Q finds the plan in Q: no third record
     assert.equal(linesOf(run(HOOK_A, ups(SID, wq), wq, { now: at(NOW2, 1) }))[0], line1Of(wq, ID8), name);
@@ -1060,7 +1152,7 @@ test('T46: the plan made at P, then P (or the plan folder of P) removed, then A 
     remove(w2);
     const payload = pre(SID, wq2, { description: 'x', prompt: 'agent-swarm: implementer\nTask: x' });
     assert.equal(denyOf(run(HOOK_B, payload, wq2, { now: NOW2 })), R1_TEMPLATE(wq2, ID8), name);
-    assert.equal(readFileSync(planFile(wq2, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW2)), name);
+    assert.equal(readFileSync(planFile(wq2, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW2)), name);
     assert.deepEqual(records(w2, SID).map((x) => [x.event, x.cwd]), [['made', w2.cwd], ['made', wq2.cwd]], name);
   }
 });
@@ -1087,7 +1179,7 @@ test('T48: a state file whose last line is cut (no line end), then a run that ap
   assert.equal(linesOf(run(HOOK_A, ups(SID, w), w, { now: NOW2 }))[0], line1Of(w, ID8));
   // The made record is read, not lost: the session removes its folder and is told so, no plan is made again.
   rmSync(planDir(w, ID8), { recursive: true, force: true });
-  assert.deepEqual(linesOf(run(HOOK_A, ups(SID, w), w, { now: NOW2 })), [line1bOf(winLocal(NOW))]);
+  assert.deepEqual(linesOf(run(HOOK_A, ups(SID, w), w, { now: NOW2 })), [line1bOf(nodeLocal(NOW))]);
   assert.deepEqual(planFolders(w), [], 'no plan made again');
   // The same for a cleaned record: the state file of another session ends with a cut line; the clean up appends cleaned.
   const w2 = mkWork();
@@ -1099,12 +1191,15 @@ test('T48: a state file whose last line is cut (no line end), then a run that ap
   assert.deepEqual(stateLines(w2, OTHER).map((r) => r?.event ?? null), ['made', null, 'cleaned'], 'the cleaned record is a line of its own');
 });
 
-test('T49: hook B making a plan while powershell.exe fails, and while it runs 20 s: the Holder line ends its time with (clock of node); the run takes under 5 s; a line in errors.log; the command does the same with no line in errors.log', () => {
+test('T49: hook B making a plan while powershell.exe fails, and while it runs 20 s: the Holder line ends its time with (clock of node); the run takes under 5 s; a line in errors.log; the command does the same with no line in errors.log', async () => {
   // powershell.exe is swapped, in the hook's process, by a --require file in the test's folder: node does not start
-  // with SystemRoot moved, so the program the library starts is swapped, not the environment.
+  // with SystemRoot moved, so the program the library starts is swapped, not the environment. The file also writes how long the run took
+  // (from its start to its exit, `<file>.ms`): the test process may be busy with another test when the child ends, so its own clock is not read.
   const preload = (w) => {
     const file = join(w.root, 'ps-swap.cjs');
     writeFileSync(file, [
+      'const t0 = Date.now();',
+      "process.on('exit', () => require('node:fs').writeFileSync(__filename + '.ms', String(Date.now() - t0)));",
       "const cp = require('node:child_process');",
       'const real = cp.spawnSync;',
       "const code = process.env.PLAN_TEST_PS === 'slow' ? 'setTimeout(() => {}, 20000)' : 'process.exit(3)';",
@@ -1116,13 +1211,13 @@ test('T49: hook B making a plan while powershell.exe fails, and while it runs 20
   const d = new Date(NOW);
   const p2 = (n) => String(n).padStart(2, '0');
   const nodeText = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-  for (const mode of ['fails', 'slow']) {
-    // hook B makes the plan at the first `subagent` call and refuses the call with R1
+  // hook B makes the plan at the first `subagent` call and refuses the call with R1
+  const hookCase = async (mode) => {
     const w = mkWork();
-    const started = Date.now();
-    const r = spawnSync(process.execPath, ['--require', preload(w), HOOK_B], { input: JSON.stringify(pre(SID, w, { description: 'x', prompt: 'agent-swarm: implementer\nTask: x' })),
-      env: envFor(w, { env: { PLAN_TEST_PS: mode } }), encoding: 'utf8' });
-    const ms = Date.now() - started;
+    const swap = preload(w);
+    const r = await spawnP(process.execPath, ['--require', swap, HOOK_B], { input: JSON.stringify(pre(SID, w, { description: 'x', prompt: 'agent-swarm: implementer\nTask: x' })),
+      env: envFor(w, { env: { PLAN_TEST_PS: mode }, windows: true }) });
+    const ms = Number(readFileSync(`${swap}.ms`, 'utf8'));
     assert.equal(r.status, 0, `${mode}: ${r.stderr}`);
     assert.ok(ms < 5000, `${mode}: the run took ${ms} ms`);
     const text = readFileSync(planFile(w, ID8), 'utf8');
@@ -1132,18 +1227,22 @@ test('T49: hook B making a plan while powershell.exe fails, and while it runs 20
     const log = readFileSync(join(w.state, 'errors.log'), 'utf8').trim().split('\n');
     assert.equal(log.length, 1, mode);
     assert.match(log[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z plan-dispatch\.mjs session-1a2b3c4d\S* the local time could not be read from Windows/, mode);
-    // the command makes it the same way
+  };
+  // the command makes it the same way
+  const commandCase = async (mode) => {
     const w2 = mkWork();
-    const started2 = Date.now();
-    const c = spawnSync(process.execPath, ['--require', preload(w2), MAKE], { cwd: w2.cwd,
-      env: { ...envFor(w2, { env: { PLAN_TEST_PS: mode } }), DSH_SESSION_ID: SID }, encoding: 'utf8' });
-    const ms2 = Date.now() - started2;
+    const swap2 = preload(w2);
+    const c = await spawnP(process.execPath, ['--require', swap2, MAKE], { cwd: w2.cwd,
+      env: { ...envFor(w2, { env: { PLAN_TEST_PS: mode }, windows: true }), DSH_SESSION_ID: SID } });
+    const ms2 = Number(readFileSync(`${swap2}.ms`, 'utf8'));
     assert.equal(c.status, 0, `${mode}, command: ${c.stderr}`);
     assert.ok(ms2 < 5000, `${mode}, command: the run took ${ms2} ms`);
     assert.ok(readFileSync(planFile(w2, ID8), 'utf8').includes(`Holder: ${SID}, since ${nodeText} (clock of node).`), `${mode}, command`);
     assert.equal(records(w2, SID)[0].local, `${nodeText} (clock of node)`, `${mode}, command`);
     assert.equal(c.stdout, `Plan of this session: ${planFile(w2, ID8)} (made now).\n`, `${mode}, command`);
-  }
+  };
+  // the four runs start at the same time
+  await Promise.all(['fails', 'slow'].flatMap((mode) => [hookCase(mode), commandCase(mode)]));
 });
 
 test('T50: clean up, two state files whose names start with the folder\'s 8 characters: the folder stays', () => {
@@ -1186,18 +1285,6 @@ test('T51: clean up, the record\'s cwd written with forward slashes and in anoth
 const STATE_NAMES = Object.keys(SWITCH_STATES);
 const SOME_STATES = ['no file', 'an empty file', 'except <id8>'];
 const TOP_STATES = ['no file', 'an empty file'];
-/** Runs `fn` with the env of a hook run for `w` and the clock `now`. */
-function inEnv(w, now, fn) {
-  const saved = [process.env.PLAN_FILE_STATE_DIR, process.env.PLAN_FILE_NOW];
-  process.env.PLAN_FILE_STATE_DIR = w.state;
-  process.env.PLAN_FILE_NOW = now;
-  try { return fn(); } finally {
-    for (const [name, value] of [['PLAN_FILE_STATE_DIR', saved[0]], ['PLAN_FILE_NOW', saved[1]]]) {
-      if (value === undefined) delete process.env[name]; else process.env[name] = value;
-    }
-  }
-}
-
 test('no switch c1: A makes the plan: a session the human talks to with no plan file and no record gets PLAN.md made, line 1 with made now and the Not filled in line, one made record, with `plan\\hooks-on` in each of its states (the `except <id8>` ones too), and in a folder with no `plan\\`', () => {
   for (const state of STATE_NAMES) {
     const w = mkWork();
@@ -1207,7 +1294,7 @@ test('no switch c1: A makes the plan: a session the human talks to with no plan 
     assert.deepEqual(linesOf(r), [line1Of(w, ID8, { plan: true }), NOT_FILLED_PLAN], state);
     assert.deepEqual(planFolders(w), [ID8], `the plan folder is made: ${state}`);
     assert.deepEqual(treeOf(join(w.cwd, 'plan')), [`${ID8}/.gitignore`, `${ID8}/PLAN.md`], `PLAN.md and .gitignore are made: ${state}`);
-    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)), state);
+    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW)), state);
     assert.deepEqual(stateFiles(w), [`${SID}.jsonl`], `the state file: ${state}`);
     assert.deepEqual(records(w, SID).map((x) => [x.event, x.cwd]), [['made', w.cwd]], `one made record: ${state}`);
     assert.ok(!existsSync(join(w.state, 'errors.log')), state);
@@ -1307,7 +1394,7 @@ test('no switch c4: A, no plan file: a session the human talks to gets the plan 
       if (c.makes) {
         assert.deepEqual(linesOf(r), [line1Of(w, ID8, { plan: true }), NOT_FILLED_PLAN], `${state}: ${name}`);
         assert.deepEqual(planFolders(w), [ID8], `the plan folder is made: ${state}: ${name}`);
-        assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)), `${state}: ${name}`);
+        assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW)), `${state}: ${name}`);
         const recs = records(w, SID);
         assert.deepEqual(recs.slice(0, c.recs.length), c.recs, `the records before are as they were: ${state}: ${name}`);
         assert.deepEqual(recs.slice(c.recs.length).map((x) => [x.event, x.cwd]), [['made', w.cwd]], `one made record appended: ${state}: ${name}`);
@@ -1353,13 +1440,16 @@ test('no switch c5: the clean up of other sessions\' untouched plan folders runs
   assert.ok(existsSync(planFile(b, ID8)), 'a folder with no plan\\ gets the plan');
 });
 
-test('no switch d1: the command prints the one line of the plan and no line about the hooks being off: first run (made now), second run (it was there), nothing on stderr; with `plan\\hooks-on` in each of its states, in a folder with no `plan\\`, and with the id from --id', () => {
-  const lineOfRun = (w, sid, how, now) => {
-    const r = how === 'env' ? runMake(w, sid, { now }) : (() => {
-      const env = envFor(w, { now });
-      delete env.DSH_SESSION_ID;
-      return spawnSync(process.execPath, [MAKE, '--id', sid], { cwd: w.cwd, env, encoding: 'utf8' });
-    })();
+test('no switch d1: the command prints the one line of the plan and no line about the hooks being off: first run (made now), second run (it was there), nothing on stderr; with `plan\\hooks-on` in each of its states, in a folder with no `plan\\`, and with the id from --id', async () => {
+  const lineOfRun = (w, sid, now) => {
+    const r = runMake(w, sid, { now });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    return r.stdout;
+  };
+  // the id from --id: the script itself is started, for the arguments it passes on (process.argv)
+  const lineOfIdRun = async (w, sid, now) => {
+    const r = await spawnP(process.execPath, [MAKE, '--id', sid], { cwd: w.cwd, env: makeEnv(w, undefined, now) });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stderr, '');
     return r.stdout;
@@ -1367,16 +1457,16 @@ test('no switch d1: the command prints the one line of the plan and no line abou
   for (const state of STATE_NAMES) {
     const w = mkWork();
     setSwitch(w, state, ID8);
-    assert.equal(lineOfRun(w, SID, 'env', NOW), `Plan of this session: ${planFile(w, ID8)} (made now).\n`, `first run: ${state}`);
-    assert.equal(lineOfRun(w, SID, 'env', NOW2), `Plan of this session: ${planFile(w, ID8)} (it was there).\n`, `second run: ${state}`);
-    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, winLocal(NOW)), state);
+    assert.equal(lineOfRun(w, SID, NOW), `Plan of this session: ${planFile(w, ID8)} (made now).\n`, `first run: ${state}`);
+    assert.equal(lineOfRun(w, SID, NOW2), `Plan of this session: ${planFile(w, ID8)} (it was there).\n`, `second run: ${state}`);
+    assert.equal(readFileSync(planFile(w, ID8), 'utf8'), filledTemplate(SID, nodeLocal(NOW)), state);
   }
   const b = mkBare();
-  assert.equal(lineOfRun(b, SID, 'env', NOW), `Plan of this session: ${planFile(b, ID8)} (made now).\n`, 'a folder with no plan\\');
-  assert.equal(lineOfRun(b, SID, 'env', NOW2), `Plan of this session: ${planFile(b, ID8)} (it was there).\n`, 'a folder with no plan\\, second run');
+  assert.equal(lineOfRun(b, SID, NOW), `Plan of this session: ${planFile(b, ID8)} (made now).\n`, 'a folder with no plan\\');
+  assert.equal(lineOfRun(b, SID, NOW2), `Plan of this session: ${planFile(b, ID8)} (it was there).\n`, 'a folder with no plan\\, second run');
   const w2 = mkWork();
-  assert.equal(lineOfRun(w2, SUB, 'id', NOW), `Plan of this session: ${planFile(w2, SUB8)} (made now).\n`, '--id, a bare uuid');
-  assert.equal(lineOfRun(w2, SUB, 'id', NOW2), `Plan of this session: ${planFile(w2, SUB8)} (it was there).\n`, '--id, second run');
+  assert.equal(await lineOfIdRun(w2, SUB, NOW), `Plan of this session: ${planFile(w2, SUB8)} (made now).\n`, '--id, a bare uuid');
+  assert.equal(await lineOfIdRun(w2, SUB, NOW2), `Plan of this session: ${planFile(w2, SUB8)} (it was there).\n`, '--id, second run');
 });
 
 test('no switch d2: makeOwnPlan called in this process returns code 0 and an out that names the plan and says nothing about the hooks, in a folder with no `plan\\hooks-on` and with an empty one; the second call says it was there', () => {
@@ -1418,4 +1508,6 @@ test('M12: with PLAN_FILE_STATE_DIR unset, stateDir() ends with `.agent-swarm` a
 test('M12: with PLAN_FILE_STATE_DIR unset and CLAUDE_PLUGIN_DATA set to another folder, stateDir() is the same folder: a hook run and a typed command reach one folder', async () => {
   const dir = await stateDirWith({ CLAUDE_PLUGIN_DATA: join(tmpdir(), 'a-plugin-data-folder') });
   assert.equal(dir, join(homedir(), '.agent-swarm', 'state'));
+});
+
 });

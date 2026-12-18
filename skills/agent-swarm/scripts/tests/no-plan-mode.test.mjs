@@ -16,9 +16,9 @@
 //   NPM-K1  keeps: a payload with no `harness` key and `permission_mode` plan gets, from the three scripts, what default gets
 // A test works in a temp folder of its own, with an environment of its own, and the folders are removed at the end of the file's run.
 // Run: node --test scripts\tests\no-plan-mode.test.mjs
-import { test, after } from 'node:test';
+import { describe, test as nodeTest, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -41,6 +41,36 @@ const PLAIN = 'Find where the hook scripts are registered and report the file na
 const SKILL_PROMPT = 'Piece: 2 of 3 — the others read docs\nHis request: a test for x (seq 12); this piece adds it\nTask: add the test\n'
   + 'Context: tests/test_x.py\nAcceptance: pytest passes\nReturn: diff + gate output\nDo not: touch app/';
 
+// ---- the tests run at the same time ---------------------------------------------------------------------------------------------
+// `test` collects the tests, and the describe at the end of the file runs them with a concurrency. A case that starts a node process waits
+// for that process only, and at most SPAWN_LIMIT of this file's processes go at once. A test keeps to its own work folder (mkWork); the cases
+// of a test that start processes and compare files each have a work folder of their own, so that none reads what another one writes.
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const SPAWN_LIMIT = 4;
+let running = 0;
+const waiting = [];
+/** `node file args` with `input` on stdin: { status, signal, stdout, stderr, error }; it starts when fewer than SPAWN_LIMIT of this file's runs are going. */
+async function runNodeProcess(args, { input, env, cwd, timeout }) {
+  if (running >= SPAWN_LIMIT) await new Promise((resolve) => waiting.push(resolve));
+  else running += 1;
+  try {
+    return await new Promise((resolve) => {
+      const out = { stdout: '', stderr: '' };
+      const child = spawn(process.execPath, args, { env, cwd, timeout, windowsHide: true });
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { out.stdout += chunk; });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { out.stderr += chunk; });
+      child.stdin.on('error', () => {});
+      child.on('error', (error) => resolve({ ...out, status: null, signal: null, error }));
+      child.on('close', (status, signal) => resolve({ ...out, status, signal }));
+      child.stdin.end(input);
+    });
+  } finally {
+    const next = waiting.shift();
+    if (next) next(); else running -= 1;
+  }
+}
+
 // ---- the temp folders and the environment of a run ------------------------------------------------------------------------------
 const roots = [];
 after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
@@ -59,7 +89,7 @@ function mkWork() {
   w.reset();
   return w;
 }
-/** The machine's DSH_*, CLAUDE*, AGENT_SWARM* and PLAN_FILE* variables stay out; USERPROFILE and HOME are the work folder's home folder. */
+/** The machine's DSH_*, CLAUDE*, AGENT_SWARM* and PLAN_FILE* variables stay out; USERPROFILE and HOME are the work folder's home folder. PLAN_FILE_CLOCK=node: plan-lib's local time is node's own, so that no case starts powershell.exe (no case here checks Windows's time). */
 function hookEnv(w) {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
@@ -67,15 +97,13 @@ function hookEnv(w) {
   }
   return {
     ...env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_PLUGIN_DATA: w.data, CLAUDE_PROJECT_DIR: w.cwd, PLAN_FILE_STATE_DIR: w.state,
-    PLAN_FILE_NOW: NOW, USERPROFILE: w.home, HOME: w.home,
+    PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node', USERPROFILE: w.home, HOME: w.home,
   };
 }
-function exec(file, args, payload, w) {
-  const r = spawnSync(process.execPath, [file, ...args], {
-    input: JSON.stringify(payload), encoding: 'utf8', env: hookEnv(w), cwd: w.cwd, timeout: 120000,
-  });
+async function exec(file, args, payload, w) {
+  const r = await runNodeProcess([file, ...args], { input: JSON.stringify(payload), env: hookEnv(w), cwd: w.cwd, timeout: 120000 });
   assert.equal(r.error, undefined, `could not run ${file}: ${r.error}`);
-  assert.equal(r.status, 0, `${args.join(' ') || file} exited ${r.status}: ${r.stderr}`);
+  assert.equal(r.status, 0, `${args.join(' ') || file} exited ${r.status}${r.signal ? ` (signal ${r.signal})` : ''}: ${r.stderr}`);
   return { stdout: r.stdout, stderr: r.stderr };
 }
 /** `node cc-hook.mjs <script>` with a Claude Code payload on stdin. */
@@ -85,11 +113,11 @@ const direct = (script, payload, w) => exec(join(SCRIPTS, script), [], payload, 
 
 /** `fn` in this process with the environment of a hook run: the work folder's state folder and clock, its home folder; the machine's DSH and Claude Code variables out. */
 function inEnv(w, fn) {
-  const names = ['PLAN_FILE_STATE_DIR', 'PLAN_FILE_NOW', 'USERPROFILE', 'HOME', 'DSH_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID',
+  const names = ['PLAN_FILE_STATE_DIR', 'PLAN_FILE_NOW', 'PLAN_FILE_CLOCK', 'USERPROFILE', 'HOME', 'DSH_SESSION_ID', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID',
     'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_DATA', 'CLAUDE_PROJECT_DIR'];
   const saved = names.map((name) => [name, process.env[name]]);
   for (const name of names) delete process.env[name];
-  Object.assign(process.env, { PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, USERPROFILE: w.home, HOME: w.home });
+  Object.assign(process.env, { PLAN_FILE_STATE_DIR: w.state, PLAN_FILE_NOW: NOW, PLAN_FILE_CLOCK: 'node', USERPROFILE: w.home, HOME: w.home });
   try { return fn(); } finally {
     for (const [name, value] of saved) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
   }
@@ -168,8 +196,9 @@ function sameBytes(problems, label, plan, def) {
 }
 
 /** A guard run of `makeCall(mode)` in plan mode and in default mode: `{ plan, default }`, with the output of each run. */
-function guardPair(w, makeCall, run = front) {
-  return { plan: run('dispatch-guard.mjs', makeCall('plan'), w), default: run('dispatch-guard.mjs', makeCall('default'), w) };
+async function guardPair(w, makeCall, run = front) {
+  const [plan, def] = await Promise.all([run('dispatch-guard.mjs', makeCall('plan'), w), run('dispatch-guard.mjs', makeCall('default'), w)]);
+  return { plan, default: def };
 }
 
 /**
@@ -196,46 +225,51 @@ function sameSteps(problems, label, plan, def) {
 
 // ============================== (a) the dispatch guard ====================================================================================
 
-test('NPM-G1 dispatch guard: an Agent call of Explore or Plan with no Piece: line is answered in plan mode as in default mode (no output), whatever its run_in_background, in a main session and in a called agent', () => {
+test('NPM-G1 dispatch guard: an Agent call of Explore or Plan with no Piece: line is answered in plan mode as in default mode (no output), whatever its run_in_background, in a main session and in a called agent', async () => {
   const w = mkWork();
   const problems = [];
   const rows = [['no background key', undefined], ['run_in_background false', false], ['run_in_background true', true]];
+  const cases = [];
   for (const type of ['Explore', 'Plan']) {
     for (const agent of [false, true]) {
-      for (const [what, background] of rows) {
-        const label = `${type}, ${agent ? 'called agent' : 'main session'}, ${what}`;
-        const pair = guardPair(w, (mode) => rawCall(w, mode, type, { prompt: PLAIN, run_in_background: background }, { agent }));
-        soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
-        sameBytes(problems, label, pair.plan, pair.default);
-      }
+      for (const [what, background] of rows) cases.push({ type, agent, background, label: `${type}, ${agent ? 'called agent' : 'main session'}, ${what}` });
     }
   }
+  const pairs = await Promise.all(cases.map(({ type, agent, background }) => guardPair(w, (mode) => rawCall(w, mode, type, { prompt: PLAIN, run_in_background: background }, { agent }))));
+  cases.forEach(({ label }, i) => {
+    const pair = pairs[i];
+    soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
+    sameBytes(problems, label, pair.plan, pair.default);
+  });
   assertNoProblems(problems);
 });
 
-test('NPM-G2 dispatch guard: an Agent call of Explore or Plan with a Piece: line (the skill\'s form) is answered in plan mode as in default mode (no output), whatever its run_in_background', () => {
+test('NPM-G2 dispatch guard: an Agent call of Explore or Plan with a Piece: line (the skill\'s form) is answered in plan mode as in default mode (no output), whatever its run_in_background', async () => {
   const w = mkWork();
   const problems = [];
   const rows = [['no background key', undefined], ['run_in_background false', false], ['run_in_background true', true]];
+  const cases = [];
   for (const type of ['Explore', 'Plan']) {
     for (const agent of [false, true]) {
-      for (const [what, background] of rows) {
-        const label = `${type}, ${agent ? 'called agent' : 'main session'}, ${what}`;
-        const pair = guardPair(w, (mode) => rawCall(w, mode, type, { run_in_background: background }, { agent }));
-        soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
-        sameBytes(problems, label, pair.plan, pair.default);
-      }
+      for (const [what, background] of rows) cases.push({ type, agent, background, label: `${type}, ${agent ? 'called agent' : 'main session'}, ${what}` });
     }
   }
+  const pairs = await Promise.all(cases.map(({ type, agent, background }) => guardPair(w, (mode) => rawCall(w, mode, type, { run_in_background: background }, { agent }))));
+  cases.forEach(({ label }, i) => {
+    const pair = pairs[i];
+    soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
+    sameBytes(problems, label, pair.plan, pair.default);
+  });
   assertNoProblems(problems);
 });
 
-test('NPM-G3 dispatch guard: the recorded Claude Code Agent payload, with subagent_type Explore or Plan, is answered in plan mode as in default mode (no output)', () => {
+test('NPM-G3 dispatch guard: the recorded Claude Code Agent payload, with subagent_type Explore or Plan, is answered in plan mode as in default mode (no output)', async () => {
   const w = mkWork();
   const recorded = readFileSync(FIXTURE, 'utf8').split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)).find((record) => record.name === 'r1-agent-pre');
   assert.ok(recorded, 'the fixture has the line r1-agent-pre');
   assert.equal(recorded.payload.tool_name, 'Agent');
   const problems = [];
+  const cases = [];
   for (const type of ['Explore', 'Plan']) {
     for (const extra of [{}, { prompt: SKILL_PROMPT }]) {
       const label = `${type}, ${extra.prompt ? 'prompt with a Piece: line' : 'the recorded prompt'}`;
@@ -243,15 +277,19 @@ test('NPM-G3 dispatch guard: the recorded Claude Code Agent payload, with subage
         ...recorded.payload, cwd: w.cwd, permission_mode: mode,
         tool_input: { ...recorded.payload.tool_input, subagent_type: type, ...extra },
       });
-      const pair = guardPair(w, makeCall);
-      soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
-      sameBytes(problems, label, pair.plan, pair.default);
+      cases.push({ label, pair: guardPair(w, makeCall) });
     }
+  }
+  const pairs = await Promise.all(cases.map(({ pair }) => pair));
+  for (const [i, { label }] of cases.entries()) {
+    const pair = pairs[i];
+    soft(problems, () => assert.equal(pair.default.stdout, '', `control, ${label}: default mode prints ${show(pair.default.stdout)}`));
+    sameBytes(problems, label, pair.plan, pair.default);
   }
   assertNoProblems(problems);
 });
 
-test('NPM-G4 dispatch guard, keeps: in plan mode a call of another subagent_type (general-purpose, explore, Explorer, no subagent_type, the seven with and with no Piece: line) is answered as in default mode', () => {
+test('NPM-G4 dispatch guard, keeps: in plan mode a call of another subagent_type (general-purpose, explore, Explorer, no subagent_type, the seven with and with no Piece: line) is answered as in default mode', async () => {
   const w = mkWork();
   const problems = [];
   const answers = { refused: 0, passed: 0 };
@@ -265,8 +303,9 @@ test('NPM-G4 dispatch guard, keeps: in plan mode a call of another subagent_type
     cases.push([`${type} with no Piece: line`, (mode) => rawCall(w, mode, seven(type), { prompt: PLAIN })]);
     cases.push([`${type}, run_in_background false`, (mode) => rawCall(w, mode, seven(type), { run_in_background: false })]);
   }
-  for (const [label, makeCall] of cases) {
-    const pair = guardPair(w, makeCall);
+  const pairs = await Promise.all(cases.map(([, makeCall]) => guardPair(w, makeCall)));
+  for (const [i, [label]] of cases.entries()) {
+    const pair = pairs[i];
     if (isDeny(pair.default.stdout)) answers.refused += 1; else answers.passed += 1;
     sameBytes(problems, label, pair.plan, pair.default);
   }
@@ -356,26 +395,28 @@ test('NPM-D3 planDispatchAnswer, keeps: a called agent\'s Agent call is answered
 
 // ============================== the hook scripts through cc-hook.mjs ======================================================================
 
-test('NPM-H1 plan-file.mjs and plan-dispatch.mjs started through cc-hook.mjs print the same bytes and write the same files in plan mode as in default mode', () => {
-  const w = mkWork();
+test('NPM-H1 plan-file.mjs and plan-dispatch.mjs started through cc-hook.mjs print the same bytes and write the same files in plan mode as in default mode', async () => {
   const problems = [];
-  const both = (script, makeInput) => {
+  // A case has a work folder of its own (its plan-mode run and its default-mode run go one after the other in it); the cases run at the same time.
+  const both = async (script, makeInput) => {
+    const w = mkWork();
     const out = {};
     for (const mode of ['plan', 'default']) {
       w.reset();
-      out[mode] = { r: front(script, makeInput(mode), w), files: filesOf(w.root) };
+      out[mode] = { r: await front(script, makeInput(w, mode), w), files: filesOf(w.root) };
     }
     return out;
   };
   // `prints`: whether default mode prints an answer; for Explore and Plan it prints none, as cc-hook.mjs ends plan-dispatch.mjs for them at once.
   const cases = [
-    ['plan-file.mjs, a prompt', 'plan-file.mjs', (mode) => rawPrompt(w, mode), true],
-    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, 'Explore'), false],
-    ['plan-dispatch.mjs, Plan', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, 'Plan'), false],
-    ['plan-dispatch.mjs, the implementer', 'plan-dispatch.mjs', (mode) => rawCall(w, mode, seven('implementer')), true],
+    ['plan-file.mjs, a prompt', 'plan-file.mjs', (w, mode) => rawPrompt(w, mode), true],
+    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (w, mode) => rawCall(w, mode, 'Explore'), false],
+    ['plan-dispatch.mjs, Plan', 'plan-dispatch.mjs', (w, mode) => rawCall(w, mode, 'Plan'), false],
+    ['plan-dispatch.mjs, the implementer', 'plan-dispatch.mjs', (w, mode) => rawCall(w, mode, seven('implementer')), true],
   ];
-  for (const [label, script, makeInput, prints] of cases) {
-    const pair = both(script, makeInput);
+  const pairs = await Promise.all(cases.map(([, script, makeInput]) => both(script, makeInput)));
+  for (const [i, [label, , , prints]] of cases.entries()) {
+    const pair = pairs[i];
     soft(problems, () => assert.equal(pair.default.r.stdout !== '', prints, `control, ${label}: default mode ${prints ? 'prints' : 'prints nothing'}, got ${show(pair.default.r.stdout)}`));
     soft(problems, () => assert.equal(pair.plan.r.stdout, pair.default.r.stdout, `${label}: plan mode printed ${show(pair.plan.r.stdout)}, default mode printed ${show(pair.default.r.stdout)}`));
     soft(problems, () => assert.deepEqual(pair.plan.files, pair.default.files, `${label}: the files of plan mode and of default mode`));
@@ -385,28 +426,29 @@ test('NPM-H1 plan-file.mjs and plan-dispatch.mjs started through cc-hook.mjs pri
 
 // ============================== a payload with no harness key =============================================================================
 
-test('NPM-K1 keeps: a payload of DSH\'s form (no harness key) with permission_mode plan gets, from the three scripts, the bytes and files it gets with default', () => {
-  const w = mkWork();
+test('NPM-K1 keeps: a payload of DSH\'s form (no harness key) with permission_mode plan gets, from the three scripts, the bytes and files it gets with default', async () => {
   const problems = [];
-  const both = (script, makeInput) => {
+  const both = async (script, makeInput) => {
+    const w = mkWork();
     const out = {};
     for (const mode of ['plan', 'default']) {
       w.reset();
-      out[mode] = { r: direct(script, makeInput(mode), w), files: filesOf(w.root) };
+      out[mode] = { r: await direct(script, makeInput(w, mode), w), files: filesOf(w.root) };
     }
     return out;
   };
   const cases = [
-    ['plan-file.mjs', 'plan-file.mjs', (mode) => dshPrompt(w, mode)],
-    ['dispatch-guard.mjs, Explore, no Piece: line', 'dispatch-guard.mjs', (mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: PLAIN })],
-    ['dispatch-guard.mjs, Plan, no Piece: line', 'dispatch-guard.mjs', (mode) => dshCall(w, mode, { subagent_type: 'Plan', prompt: PLAIN })],
-    ['dispatch-guard.mjs, Explore, with a Piece: line', 'dispatch-guard.mjs', (mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: DSH_FORM })],
-    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: DSH_FORM })],
-    ['plan-dispatch.mjs, no subagent_type', 'plan-dispatch.mjs', (mode) => dshCall(w, mode, { prompt: DSH_FORM })],
+    ['plan-file.mjs', 'plan-file.mjs', (w, mode) => dshPrompt(w, mode)],
+    ['dispatch-guard.mjs, Explore, no Piece: line', 'dispatch-guard.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: PLAIN })],
+    ['dispatch-guard.mjs, Plan, no Piece: line', 'dispatch-guard.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Plan', prompt: PLAIN })],
+    ['dispatch-guard.mjs, Explore, with a Piece: line', 'dispatch-guard.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: DSH_FORM })],
+    ['plan-dispatch.mjs, Explore', 'plan-dispatch.mjs', (w, mode) => dshCall(w, mode, { subagent_type: 'Explore', prompt: DSH_FORM })],
+    ['plan-dispatch.mjs, no subagent_type', 'plan-dispatch.mjs', (w, mode) => dshCall(w, mode, { prompt: DSH_FORM })],
   ];
   let printed = 0;
-  for (const [label, script, makeInput] of cases) {
-    const pair = both(script, makeInput);
+  const pairs = await Promise.all(cases.map(([, script, makeInput]) => both(script, makeInput)));
+  for (const [i, [label]] of cases.entries()) {
+    const pair = pairs[i];
     if (pair.default.r.stdout !== '') printed += 1;
     soft(problems, () => assert.equal(pair.plan.r.stdout, pair.default.r.stdout, `${label}: plan mode printed ${show(pair.plan.r.stdout)}, default mode printed ${show(pair.default.r.stdout)}`));
     soft(problems, () => assert.deepEqual(pair.plan.files, pair.default.files, `${label}: the files of plan mode and of default mode`));
@@ -414,3 +456,5 @@ test('NPM-K1 keeps: a payload of DSH\'s form (no harness key) with permission_mo
   assert.ok(printed > 0, 'control: default mode printed an answer for at least one of the cases');
   assertNoProblems(problems);
 });
+
+describe('no-plan-mode', { concurrency: 16 }, () => { for (const [name, fn] of tests) nodeTest(name, fn); });
