@@ -10,7 +10,7 @@ A later message of his extends a requirement or sets another target, unless his 
 
 ## Requirements
 
-- R1. <what holds for the thing, in its current form> [<seq>]
+- R1. <what holds for the thing, in its current form>, because <the reader, caller or invariant that needs it> [<seq>]
 
 ## Methods
 

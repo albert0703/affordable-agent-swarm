@@ -99,8 +99,8 @@ const agentStart = (c, type) => sessionStart(c, { agent_id: AGENT, agent_type: `
 const FILLED_PLAN = [
   '# The checkout page asks for a postcode', '',
   `Holder: session-${SID}, since 2026-12-16 09:00. The spec of step N is SPEC-N.md beside this file.`, '',
-  '## Steps', '', '| # | Step | Serves | State |', '|---|---|---|---|',
-  '| 1 | Add the postcode field | "the page asks for a postcode" [12] | in work |', '',
+  '## Steps', '', '| # | Reason | Step | Proved by | State |', '|---|---|---|---|---|',
+  '| 1 | a customer orders -> the page takes no postcode -> the carrier that delivers the order | Add the postcode field | a test of the form | in work |', '',
   '## Step 1, in work: the postcode field', '', 'The order of the work. Material: the checkout form.',
   'To think through: whether the field is required [12]', '',
   '| Piece | Who | Produces | Shown done by | State |', '|---|---|---|---|---|', '| 1 | me | the form | B1 | in work |', '',

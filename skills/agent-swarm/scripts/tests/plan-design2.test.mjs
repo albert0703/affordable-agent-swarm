@@ -1,5 +1,5 @@
 // Tests of the plan and spec files of a session (a spec file SPEC-<id>.md per step beside PLAN.md; R1 by the Steps table; the
-// checks of plan-write.mjs, K1 to K10 and P4; the making of PLAN.md by hook A, hook B and the command), written from
+// checks of plan-write.mjs, K1 to K10 and P4 (K11 to K15 have their tests in plan-reason.test.mjs); the making of PLAN.md by hook A, hook B and the command), written from
 // the install spec of the plan hooks and ported from the tests of the install before it. The
 // cases read the library in this process (the dispatch decisions with planDispatchAnswer, the writes with writeItems); the
 // hook runs spawn the entry files, as the bridge does.
@@ -83,7 +83,7 @@ const SPEC_TEMPLATE_WANTED = [
   '',
   '## Requirements',
   '',
-  '- R1. <what holds for the thing, in its current form> [<seq>]',
+  '- R1. <what holds for the thing, in its current form>, because <the reader, caller or invariant that needs it> [<seq>]',
   '',
   '## Methods',
   '',
@@ -105,15 +105,17 @@ const PLAN_TEMPLATE_WANTED = [
   '# <the work, in one line>',
   '',
   'Holder: {session}, since {time}. The spec of step N is SPEC-N.md beside this file, written by {spec-template}.',
+  'Asked: <his words> [<seq>]',
   '',
   '## Steps',
   '',
-  '| # | Step | Serves | State |',
-  '|---|---|---|---|',
-  '| 1 | <what the step produces> | <the want it serves, or what goes wrong without the step> | outline |',
+  '| # | Reason | Step | Proved by | State |',
+  '|---|---|---|---|---|',
+  '| 1 | <input> -> <current behavior> -> <reader or caller> | <the unit (the item, what reads it, what uses it) in its target state> | <the run that shows it> | outline |',
   '',
   '## Step <n>, in work: <name>',
   '',
+  'Path: <the goal> > <its part> > <the unit of this step> > <the file in hand>',
   '<The order of the work. Material: <path>, <what it holds>.>',
   'To think through: <what he asked the session to work out for this step> [<seq>]',
   '',
@@ -123,7 +125,7 @@ const PLAN_TEMPLATE_WANTED = [
   '',
   '## How he wants the work done',
   '',
-  '- <a rule for how the session works> [<seq>]',
+  '- <a rule for how the session works>, because <input> -> <current behavior> -> <reader or caller> [<seq>]',
 ].join('\n') + '\n';
 
 // ---- helpers ---------------------------------------------------------------------------------------------------------
@@ -234,30 +236,32 @@ const METHODS_HEAD = '| # | What it does | Why it holds | Where it stops | Meets
 const BARS_HEAD = '| # | Deliverable | Checked by | Passes when |\n|---|---|---|---|';
 /** A spec file of one step in the new form; `reqs` are the ids of its requirement lines, `meets` the last cells of its Methods rows. */
 const specOf = ({ reqs = ['R1'], meets = ['R1'], head = METHODS_HEAD, tail = '' } = {}) =>
-  `# A thing\n\n## What it is\n\nA thing.\n\n## Requirements\n\n${reqs.map((r) => `- ${r}. A want. [101]`).join('\n')}\n\n## Methods\n\n${head}\n${meets.map((m, i) => `| M${i + 1} | does | holds | stops | ${m} |`).join('\n')}\n\n## Bars\n\n${BARS_HEAD}\n| B1 | a thing | a run | it passes |\n\n## Open\n\n- O1. A question. Settled by: him. Waits for it: M1.\n${tail}`;
+  `# A thing\n\n## What it is\n\nA thing.\n\n## Requirements\n\n${reqs.map((r) => `- ${r}. A want, because the thing fails without it. [101]`).join('\n')}\n\n## Methods\n\n${head}\n${meets.map((m, i) => `| M${i + 1} | does | holds | stops | ${m} |`).join('\n')}\n\n## Bars\n\n${BARS_HEAD}\n| B1 | a thing | a run | it passes |\n\n## Open\n\n- O1. A question. Settled by: him. Waits for it: M1.\n${tail}`;
 const PIECE_HEAD = '| Piece | Who | Produces | Shown done by | State |\n|---|---|---|---|---|';
 const pieceRow = (id, who) => `| ${id} | ${who} | f${String(id).replace(/\W+/g, '')}.md | B1 | in work |`;
 /** The pieces table of a plan written before the change: six columns, with `Passes wrongly if`. */
 const OLD_PIECE_HEAD = '| Piece | Who | Produces | Shown done by | Passes wrongly if | State |\n|---|---|---|---|---|---|';
 const oldPieceRow = (id, who) => `| ${id} | ${who} | f${String(id).replace(/\W+/g, '')}.md | B1 | a wrong pass; the diff catches it | waiting |`;
-const blockOf = (step, rows, head = PIECE_HEAD) => `## Step ${step}, in work: n\n\nWhat is done.\n\n${head}\n${rows.join('\n')}\n`;
+const blockOf = (step, rows, head = PIECE_HEAD) => `## Step ${step}, in work: n\n\nPath: the goal > its part > the unit > the file\n\n${head}\n${rows.join('\n')}\n`;
 const STEPS = [['8a', 'two', 'B1, B2', 'in work'], ['9', 'three', 'B3a', 'outline']];
+/** The Reason cell of a Steps row that planOf writes (a row of its `steps` is `[#, step, proved by, state]`). */
+const REASON = 'a call -> it goes through -> the session that sends it';
 const PLAN_HEADER = `Holder: s, since 11:20. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`;
 const planOf = ({ header = PLAN_HEADER, steps = STEPS, blocks = [], extra = '' } = {}) =>
-  `# Work\n\n${header}\n\n## Steps\n\n| # | Step | Serves | State |\n|---|---|---|---|\n${steps.map((s) => `| ${s.join(' | ')} |`).join('\n')}\n\n${blocks.join('\n')}${extra}`;
+  `# Work\n\n${header}\n\n## Steps\n\n| # | Reason | Step | Proved by | State |\n|---|---|---|---|---|\n${steps.map(([id, ...rest]) => `| ${[id, REASON, ...rest].join(' | ')} |`).join('\n')}\n\n${blocks.join('\n')}${extra}`;
 /** A PLAN.md as the installed hooks make it: a `## Deliver` section and a 3-column Steps table. */
 const deliverPlanOf = ({ blocks = [] } = {}) =>
   `# Work\n\nHolder: s, since 11:20.\n\n## Deliver\n\n- a thing\n\n## Steps\n\n| # | Step | State |\n|---|---|---|\n| 7 | one | in work |\n\n${blocks.join('\n')}`;
 /** A spec that writes its Bars header another way, as an earlier spec did. */
 const BAR_SPEC = '# Old\n\n## 3. Deliverables\n\n| # | Deliverable |\n|---|---|\n| D5 | x |\n\n## 4. The bar\n\n| # | Bar | Shown by | Passes when |\n|---|---|---|---|\n| B1 | x | y | z |\n';
-const TEMPLATE_ROW = '| 1 | <what the step produces> | <the want it serves, or what goes wrong without the step> | outline |';
-const FILLED_ROW = '| 1 | build the check | B1 | outline |';
+const TEMPLATE_ROW = '| 1 | <input> -> <current behavior> -> <reader or caller> | <the unit (the item, what reads it, what uses it) in its target state> | <the run that shows it> | outline |';
+const FILLED_ROW = '| 1 | a plan -> it has no step -> the session that sends a call | build the check | B1 | outline |';
 const templatePlanOf = ({ withFilled = false, deliver = false } = {}) => {
   const base = TEMPLATE.replace('{session}', 's').replace('{time}', '11:20').replace('{spec-template}', SPEC_TEMPLATE_PATH);
-  const text = withFilled ? base.replace(/^\| 1 \| <what the step produces>.*$/m, FILLED_ROW) : base;
+  const text = withFilled ? base.replace(/^\| 1 \| <input> ->.*$/m, FILLED_ROW) : base;
   return deliver ? `${text}\n## Deliver\n\n- the check, run on a plan\n` : text;
 };
-const PLAN_OK = '# t. The spec of step N is SPEC-N.md\n\n## Steps\n\n| # | Step | Serves | State |\n|---|---|---|---|\n| 1 | x | B1 | outline |\n';
+const PLAN_OK = '# t. The spec of step N is SPEC-N.md\n\n## Steps\n\n| # | Reason | Step | Proved by | State |\n|---|---|---|---|---|\n| 1 | a -> b -> c | x | B1 | outline |\n';
 const pieces = (id, whos) => [
   PLAN_OK, `## Step ${id}, in work: n`, '', PIECE_HEAD, ...whos.map((w, i) => `| ${i + 1} | ${w} | p${i} | b${i} | w${i} | waiting |`), '',
 ].join('\n');
@@ -294,7 +298,7 @@ const CASES = [
   { n: 'r1c', label: 'a filled Steps row, SPEC-8a.md with the Bars header `| # | Bar | Shown by | Passes when |`: pass', files: { 'PLAN.md': planOf(), 'SPEC-8a.md': BAR_SPEC }, expect: { decision: 'pass' } },
   { n: 'r1d', label: 'plan-template.md with a filled Steps row and a `## Deliver` section, SPEC-8a.md with that header: pass', files: { 'PLAN.md': templatePlanOf({ withFilled: true, deliver: true }), 'SPEC-8a.md': BAR_SPEC }, expect: { decision: 'pass' } },
   { n: 'r1e', label: 'plan-template.md with its Steps row alone, the same spec file: R1', files: { 'PLAN.md': templatePlanOf(), 'SPEC-8a.md': BAR_SPEC }, expect: { decision: 'R1' } },
-  { n: 's0a', label: 'a Steps table with the template row as its single row, the template\'s Bars table: R1', files: { 'PLAN.md': planOf({ steps: [['1', '<what the step produces>', '<the want it serves, or what goes wrong without the step>', 'outline']] }), 'SPEC-8a.md': specOf() }, expect: { decision: 'R1' } },
+  { n: 's0a', label: 'a Steps table with the template row as its single row, the template\'s Bars table: R1', files: { 'PLAN.md': planOf({ steps: [['1', '<the unit (the item, what reads it, what uses it) in its target state>', '<the run that shows it>', 'outline']] }), 'SPEC-8a.md': specOf() }, expect: { decision: 'R1' } },
   { n: 's0b', label: 'a Steps row and no Deliver section, a Bars table: pass', files: base([]), expect: { decision: 'pass' } },
   { n: 's0c', label: 'a Deliver section and no Steps section: R1', files: { 'PLAN.md': '# t\n\nHolder: s.\n\n## Deliver\n\n- a thing\n' }, expect: { decision: 'R1' } },
   { n: 'r2a', label: 'step 8a, 3 pieces Who designer, no review', files: base([blockOf('8a', three('designer'))]), prompt: call(1, '8a'), expect: { decision: 'R2', gap: 'review-step-8a.md' } },
@@ -469,27 +473,29 @@ test('the two templates of this folder are the two files of section 1 of the ins
   assert.ok(!TEMPLATE.includes('\r') && !SPEC_TEMPLATE.includes('\r'));
 });
 
-test('the placeholder lines are the lines with < and > of the two templates (spec lines 1, 9, 13, 19, 25, 29; plan lines 1, 9, 11, 13, 14, 18, 22); the Holder lines are not', () => {
+test('the placeholder lines are the lines with < and > of the two templates (spec lines 1, 9, 13, 19, 25, 29; plan lines 1, 4, 10, 12, 14, 15, 16, 20, 24); the Holder lines are not', () => {
   const set = unfilledSet();
   for (const l of [
     '# <the work, in one line>', '## Step <n>, in work: <name>', '# <the thing the step produces, in one line>',
-    '| 1 | <what the step produces> | <the want it serves, or what goes wrong without the step> | outline |',
+    '| 1 | <input> -> <current behavior> -> <reader or caller> | <the unit (the item, what reads it, what uses it) in its target state> | <the run that shows it> | outline |',
+    'Asked: <his words> [<seq>]',
     '| B1 | <what is delivered, and where> | <the command, run or reader> | <the result that passes> |',
-    '- R1. <what holds for the thing, in its current form> [<seq>]',
+    '- R1. <what holds for the thing, in its current form>, because <the reader, caller or invariant that needs it> [<seq>]',
     'To think through: <what he asked the session to work out for this step> [<seq>]',
     '<The order of the work. Material: <path>, <what it holds>.>',
+    'Path: <the goal> > <its part> > <the unit of this step> > <the file in hand>',
     '| 1 | <me, or the role of one session> | <path> | <a bar id, or the check> | waits for <what> |',
   ]) assert.ok(set.has(l), l);
   assert.ok(![...set].some((l) => l.startsWith('Holder:')));
   const numbers = (t) => t.split('\n').flatMap((l, i) => (l.includes('<') && l.includes('>') ? [i + 1] : []));
   assert.deepEqual(numbers(SPEC_TEMPLATE), [1, 9, 13, 19, 25, 29]);
-  assert.deepEqual(numbers(TEMPLATE), [1, 9, 11, 13, 14, 18, 22]);
+  assert.deepEqual(numbers(TEMPLATE), [1, 4, 10, 12, 14, 15, 16, 20, 24]);
   const expected = [TEMPLATE, SPEC_TEMPLATE].flatMap((t) => t.split('\n')).filter((l) => l.includes('<') && l.includes('>')).map((l) => l.trim());
   assert.deepEqual([...set].sort(), [...new Set(expected)].sort());
 });
 
 test('a cell is filled when it has text that is not <...>, after * and backticks are removed (through the Steps rows)', () => {
-  const row = (cell) => stepRowsOf(`## Steps\n\n| # | Step | Serves | State |\n|---|---|---|---|\n| 1 | ${cell} | B1 | outline |\n`.split('\n')).rows.length;
+  const row = (cell) => stepRowsOf(`## Steps\n\n| # | Reason | Step | Proved by | State |\n|---|---|---|---|---|\n| 1 | a -> b -> c | ${cell} | B1 | outline |\n`.split('\n')).rows.length;
   for (const c of ['x', '**x**', '`x`', 'a <b> c', '<a', 'a>']) assert.equal(row(c), 1, c);
   for (const c of ['', '  ', '<x>', '**<x y>**', '`<x>`', '**', '``']) assert.equal(row(c), 0, c);
 });
@@ -612,7 +618,8 @@ test('K2 catch: a heading of level 2 to 6 that is not a field, `## Across steps`
     const s = spec(head);
     assert.deepEqual(specKey(s, 'K2'), [{ key: 'K2', line: lastLineOf(s, head), text: NOT_A_FIELD(head) }], head);
   }
-  const plan = (head) => `${SAMPLE_PLAN}\n${head}\n\n- x\n`;
+  // The line under the heading is no list line: under a heading of level 3 it stands in the rules section, where a list line is a rule (K13).
+  const plan = (head) => `${SAMPLE_PLAN}\n${head}\n\nx\n`;
   for (const head of ['## Later', '### Notes', '### Step 1, in work: a block at level 3', '## Step 4, done', '## Deliver', '#### Waits for you']) {
     const p = plan(head);
     assert.deepEqual(planItems(p), [{ file: 'PLAN.md', key: 'K2', line: lastLineOf(p, head), text: NOT_A_FIELD(head) }], head);
@@ -650,7 +657,7 @@ test('K2 catch, quiet: a level-1 heading, a second level-1 title, a heading in a
   assert.deepEqual(specKey(quiet, 'K2'), []);
   assert.deepEqual(specKey(SPEC_TEMPLATE, 'K2'), []);
   assert.deepEqual(specKey('# One\n\nx\n\n# Two\n\n## Open\n\nx\n', 'K2'), []);
-  const planQuiet = `${SAMPLE_PLAN}\n## Step 2, in work\n\n## Step 3, in work: x\n\n# Another title\n\n~~~\n## Later\n### Notes\n~~~\n`;
+  const planQuiet = `${SAMPLE_PLAN}\n## Step 2, in work\n\nPath: the goal > its part > the unit > the file\n\n## Step 3, in work: x\n\nPath: the goal > its part > the unit > the file\n\n# Another title\n\n~~~\n## Later\n### Notes\n~~~\n`;
   // The plan's own K6 item is read with no other file (section 8a): the blocks of steps 2 and 3 have no row, so K6 is the item of the plan here.
   assert.deepEqual(planItems(planQuiet).map(codeOf).filter((k) => k !== 'K6'), [], 'no K2 and no other item on a plan with such headings');
   assert.ok(planItems(planQuiet).map(codeOf).includes('K6'), 'control: a block with no row is the plan\'s own K6 item, read with no other file');
@@ -669,8 +676,8 @@ test('K3 catch: a table whose header is not one of the file\'s template headers 
   s = spec(fewer);
   assert.deepEqual(specKey(s, 'K3'), [{ key: 'K3', line: lastLineOf(s, '| # | Deliverable | Checked by |'), text: `${lead}.` }], 'the cells are cells of a template table: no columns part');
   const plan = (table) => `${SAMPLE_PLAN}\n${table}\n`;
-  let p = plan('| # | Step | Serves | Note | State |\n|---|---|---|---|---|\n| 4 | x | y | n | outline |');
-  assert.deepEqual(planItems(p), [{ file: 'PLAN.md', key: 'K3', line: lineOf(p, '| Serves | Note | State |'), text: `${lead}; its columns: note.` }]);
+  let p = plan('| # | Reason | Step | Proved by | Note | State |\n|---|---|---|---|---|---|\n| 4 | a -> b -> c | x | y | n | outline |');
+  assert.deepEqual(planItems(p), [{ file: 'PLAN.md', key: 'K3', line: lineOf(p, '| Proved by | Note | State |'), text: `${lead}; its columns: note.` }]);
   p = plan('| # | Deliverable | State |\n|---|---|---|\n| B1 | x | y |');
   assert.deepEqual(planItems(p), [{ file: 'PLAN.md', key: 'K3', line: lineOf(p, '| # | Deliverable | State |'), text: `${lead}; its columns: deliverable.` }], 'Deliverable is a cell of the spec\'s template, not of the plan\'s');
   p = plan('| Piece | Who | Produces | Shown done by | Passes wrongly if | State |\n|---|---|---|---|---|---|\n| 1 | me | f | B1 | x | waiting |');
@@ -683,7 +690,7 @@ test('K3 catch: the four template headers in other case and spacing give no K3 i
     .replace('| # | What it does | Why it holds | Where it stops | Meets |', '|#|WHAT IT DOES|Why it holds|  Where it stops  |meets|')
     .replace('| # | Deliverable | Checked by | Passes when |', '|  #  |deliverable|CHECKED BY|passes when|');
   const plan = SAMPLE_PLAN
-    .replace('| # | Step | Serves | State |', '|#|STEP|Serves|STATE|')
+    .replace('| # | Reason | Step | Proved by | State |', '|#|REASON|Step|PROVED BY|STATE|')
     .replace('| Piece | Who | Produces | Shown done by | State |', '|PIECE|who|PRODUCES|shown DONE by|state|');
   assert.notEqual(spec, SAMPLE_SPEC);
   assert.notEqual(plan, SAMPLE_PLAN);
@@ -703,12 +710,12 @@ test('K4 catch: a table cell of 201 chars is an item that lists its line and len
   const first = lineOf(ten, '| B3 |');
   const shown = Array.from({ length: 8 }, (_, i) => `line ${first + i} (${201 + i})`).join(', ');
   assert.deepEqual(specKey(ten, 'K4'), [{ key: 'K4', text: lead(10, `${shown} and 2 more`) }]);
-  const plan = addAfter(SAMPLE_PLAN, '| 3 |', `| 4 | ${'s'.repeat(201)} | y | outline |`);
+  const plan = addAfter(SAMPLE_PLAN, '| 3 |', `| 4 | a -> b -> c | ${'s'.repeat(201)} | y | outline |`);
   assert.deepEqual(planItems(plan), [{ file: 'PLAN.md', key: 'K4', text: lead(1, `line ${lineOf(plan, '| 4 |')} (201)`) }], 'a plan cell of 201 chars');
 });
 
 const STATE_OF_STEP = (s) => `the state "${s}" is not \`outline\`, \`in work\` or \`waits for <what>\`. A finished step has no row: delete its row, its block and its spec.`;
-const withStepState = (s) => SAMPLE_PLAN.replace("| The caller's half has no control | outline |", `| The caller's half has no control | ${s} |`);
+const withStepState = (s) => SAMPLE_PLAN.replace('| The tests, run | outline |', `| The tests, run | ${s} |`);
 
 test('K5 catch, Steps: a State cell that is not outline, in work or waits for <text> is an item with its row\'s line; its text names the state, cut at 40 chars, and ends `its block and its spec.`', () => {
   for (const s of ['done', 'outline. (mine) no failure named', '', 'Outline', 'waits for', 'x'.repeat(45)]) {
@@ -730,7 +737,7 @@ test('K5 catch, pieces: a State cell that is not waits for <text>, in work, runs
     assert.deepEqual(planItems(p), [{ file: 'PLAN.md', key: 'K5', line: lineOf(p, '| 2 | me |'), text: pieceText(s) }], s);
   }
   for (const s of ['waits for piece 1', 'in work', 'runs: agent-1a2b', 'passed']) assert.deepEqual(planItems(withState(s)), [], s);
-  const other = SAMPLE_PLAN.replace('| # | Step | Serves | State |', '| # | Step | Serves | Note | State |').replace('| outline |', '| n | done |');
+  const other = SAMPLE_PLAN.replace('| # | Reason | Step | Proved by | State |', '| # | Reason | Step | Proved by | Note | State |').replace('| outline |', '| n | done |');
   assert.deepEqual(planItems(other).map(codeOf).filter((k) => k !== 'K6'), ['K3'], 'the table with another header is a K3 item and its rows are not read for K5 (the plan\'s own K6 item is no part of this test)');
   assert.deepEqual(specKey(SAMPLE_SPEC, 'K5'), [], 'K5 reads the plan: the last cells of the spec\'s tables (R1, B1, ...) are no states');
 });
@@ -775,35 +782,35 @@ test('K6 catch, what is read: with no other file, no id or no plan text no K6 it
   const block3 = `${noRow3}\n## Step 3, in work: x\n`;
   assert.ok(planItems(block3).some((g) => g.key === 'K6'), 'control: the plan itself gives the item of the block with no row');
   assert.deepEqual(specItems(SAMPLE_SPEC, { id: '1', other: block3 }), [], 'a block of the plan with no row is the plan\'s item, given at a write of the plan');
-  const outline = SAMPLE_PLAN.replace('| Without it a finished spec stays and misleads the next reader | in work |', '| Without it a finished spec stays and misleads the next reader | outline |');
+  const outline = SAMPLE_PLAN.replace('| A test on a spec and a plan with two steps | in work |', '| A test on a spec and a plan with two steps | outline |');
   assert.deepEqual(specItems(SAMPLE_SPEC, { id: '1', other: outline }), [], 'the plan\'s item of a block whose row is outline is given at a write of the plan');
 });
 
 test('K6 catch, the plan: its own K6 items are read with no other file; the K6 items of the spec files beside it follow, in the order of their ids, with the file and no line', () => {
   const noRow3 = SAMPLE_PLAN.replace(/^\| 3 \| .*\n/m, '');
-  const block3 = `${noRow3}\n## Step 3, in work: x\n`;
+  const block3 = `${noRow3}\n## Step 3, in work: x\n\nPath: the goal > its part > the unit > the file\n`;
   const own = { file: 'PLAN.md', key: 'K6', line: lastLineOf(block3, '## Step 3, in work'), text: 'the block of step 3 stands, and the Steps table has no row 3.' };
   assert.deepEqual(planItems(block3), [own], 'with no specs given: the plan\'s own item');
   assert.deepEqual(planItems(block3, { specs: [] }), [own]);
   const specItem = (id) => ({ file: `SPEC-${id}.md`, key: 'K6', text: NO_ROW(id) });
   assert.deepEqual(planItems(block3, { specs: ['10', '1', '4', '2'] }), [own, specItem('4'), specItem('10')], 'step 4 before step 10; rows 1 and 2 stand');
   assert.deepEqual(planItems(SAMPLE_PLAN, { specs: ['9', '3a', '1'] }), [specItem('3a'), specItem('9')]);
-  const outline = SAMPLE_PLAN.replace('| Without it a finished spec stays and misleads the next reader | in work |', '| Without it a finished spec stays and misleads the next reader | outline |');
+  const outline = SAMPLE_PLAN.replace('| A test on a spec and a plan with two steps | in work |', '| A test on a spec and a plan with two steps | outline |');
   const b = { file: 'PLAN.md', key: 'K6', line: lineOf(outline, '## Step 1, in work'), text: 'the block of step 1 stands, and its row is `outline`.' };
   assert.deepEqual(planItems(outline), [b]);
   assert.deepEqual(planItems(SAMPLE_PLAN.replace(/^\| 1 \| .*\n/m, '')).map((g) => [g.file, g.key, g.text]), [['PLAN.md', 'K6', 'the block of step 1 stands, and the Steps table has no row 1.']]);
-  const states = (s) => SAMPLE_PLAN.replace('| Without it a finished spec stays and misleads the next reader | in work |', `| Without it a finished spec stays and misleads the next reader | ${s} |`);
+  const states = (s) => SAMPLE_PLAN.replace('| A test on a spec and a plan with two steps | in work |', `| A test on a spec and a plan with two steps | ${s} |`);
   for (const s of ['waits for a reason', 'done']) assert.deepEqual(planItems(states(s)).map(codeOf).filter((k) => k === 'K6'), [], s);
   assert.deepEqual(planItems(states('done')).map(codeOf), ['K5']);
-  const level3 = SAMPLE_PLAN.replace('## Step 1, in work:', '### Step 1, in work:').replace('| Without it a finished spec stays and misleads the next reader | in work |', '| Without it a finished spec stays and misleads the next reader | outline |');
+  const level3 = SAMPLE_PLAN.replace('## Step 1, in work:', '### Step 1, in work:').replace('| A test on a spec and a plan with two steps | in work |', '| A test on a spec and a plan with two steps | outline |');
   assert.deepEqual(planItems(level3).map(codeOf).filter((k) => k === 'K6'), [], 'a block at level 3 is not a block of K6');
 });
 
 test('K7 catch: a - R<n>. line that ends with no [seq] list and holds no (mine is one item with the first 12 ids', () => {
   const text = (ids) => `${ids} name no message of his ([seq]) and are not marked (mine).`;
-  assert.deepEqual(specKey(addAfter(SAMPLE_SPEC, '- R4.', '- R3. A want.'), 'K7'), [{ key: 'K7', text: text('R3') }]);
+  assert.deepEqual(specKey(addAfter(SAMPLE_SPEC, '- R4.', '- R3. A want, because the thing fails without it.'), 'K7'), [{ key: 'K7', text: text('R3') }]);
   assert.deepEqual(specKey(addAfter(SAMPLE_SPEC, '- R4.', '- R5. A want [10143] and more.'), 'K7'), [{ key: 'K7', text: text('R5') }], 'a seq list that is not at the end');
-  const many = addAfter(SAMPLE_SPEC, '- R4.', ...Array.from({ length: 13 }, (_, i) => `- R${i + 10}. A want.`));
+  const many = addAfter(SAMPLE_SPEC, '- R4.', ...Array.from({ length: 13 }, (_, i) => `- R${i + 10}. A want, because the thing fails without it.`));
   assert.deepEqual(specKey(many, 'K7').map((g) => g.text), [text('R10, R11, R12, R13, R14, R15, R16, R17, R18, R19, R20, R21 and 1 more')]);
 });
 
@@ -811,13 +818,13 @@ test('K7 catch: a - A<n>. line is no longer read: with no seq and no (mine) it g
   const spec = addAfter(SAMPLE_SPEC, '- R4.', '- A3. A want about a few steps.', '- A4. Another want. [10143');
   assert.deepEqual(specKey(spec, 'K7'), []);
   assert.deepEqual(specIds(spec), ['R1', 'R2', 'R3', 'R4']);
-  assert.deepEqual(specKey(addAfter(SAMPLE_SPEC, '- R4.', '- R5. A want.'), 'K7').map((g) => g.key), ['K7'], 'control: the same line as an R line is an item');
+  assert.deepEqual(specKey(addAfter(SAMPLE_SPEC, '- R4.', '- R5. A want, because the thing fails without it.'), 'K7').map((g) => g.key), ['K7'], 'control: the same line as an R line is an item');
 });
 
 test('K7 catch: a want that ends [10143] or [10143, 10326], or holds (mine) or (mine, from his words on the checks), a fenced line, and the lines O<n> and M<n> give no K7 item', () => {
-  const quiet = ['- R5. A want. [10143]', '- R6. A want. [10143, 10326]', '- R7. A want. (mine)', '- R8. A want. (mine, from his words on the checks)', '- R9. A want. [10143,10326]  ', '```', '- R10. In a fence.', '```', '- O2. Not settled. Settled by: him.'];
+  const quiet = ['- R5. A want, because the thing fails without it. [10143]', '- R6. A want, because the thing fails without it. [10143, 10326]', '- R7. A want, because the thing fails without it. (mine)', '- R8. A want, because the thing fails without it. (mine, from his words on the checks)', '- R9. A want, because the thing fails without it. [10143,10326]  ', '```', '- R10. In a fence.', '```', '- O2. Not settled. Settled by: him.'];
   assert.deepEqual(specKey(addAfter(SAMPLE_SPEC, '- R4.', ...quiet), 'K7'), []);
-  assert.deepEqual(planItems(addAfter(SAMPLE_PLAN, IN_PLAN, '- R3. A want.')), [], 'K7 reads the spec file, not the plan');
+  assert.deepEqual(planItems(addAfter(SAMPLE_PLAN, IN_PLAN, '- R3. A want, because the thing fails without it.')), [], 'K7 reads the spec file, not the plan');
 });
 
 test('K8 catch: an id that stood in the last record of the file and is gone is one item; an added id, an id of another kind and no record are not', () => {
@@ -932,7 +939,7 @@ test('K10 catch: a fenced requirement line is no id and a fenced Methods table m
 });
 
 test('K10 catch: a body row of a Methods table that is a placeholder line of the template meets no id: the template with its R1 line filled and its M1 row as the template has it gives `no method meets R1.`', () => {
-  const R1 = '- R1. <what holds for the thing, in its current form> [<seq>]';
+  const R1 = '- R1. <what holds for the thing, in its current form>, because <the reader, caller or invariant that needs it> [<seq>]';
   const M1 = '| M1 | <how the thing works> | <the cause it removes> | <what it does not cover> | R1 |';
   assert.ok(SPEC_TEMPLATE.includes(R1) && SPEC_TEMPLATE.includes(M1));
   const filledR1 = SPEC_TEMPLATE.replace(R1, '- R1. One want. [5]');
@@ -975,7 +982,7 @@ test('placeholder catch: a pair made now from the templates gives no item; a pla
   assert.deepEqual(planItems(TEMPLATE), []);
   assert.deepEqual(planItems(TEMPLATE, { specs: [] }), []);
   assert.deepEqual(specIds(SPEC_TEMPLATE), [], 'the placeholder R1 and the template headings are no ids');
-  const R1 = '- R1. <what holds for the thing, in its current form> [<seq>]\n';
+  const R1 = '- R1. <what holds for the thing, in its current form>, because <the reader, caller or invariant that needs it> [<seq>]\n';
   assert.ok(SPEC_TEMPLATE.includes(R1));
   assert.deepEqual(specKey(SPEC_TEMPLATE.replace(R1, ''), 'K8', { ids: specIds(SPEC_TEMPLATE) }), [], 'no K8 for a placeholder id taken out');
   // a template line that is edited is a line of the file: the plan's placeholder step heading, and a want with a seq missing
@@ -1021,7 +1028,7 @@ test('fixture catch: writeItems on bad-leak-plan-f1f1f1f1.txt gives K1 1, K2 3, 
   assert.deepEqual(COUNTS(planItems(fixture('bad-leak-plan-f1f1f1f1.txt'))), { K1: 1, K2: 3, K3: 1, K4: 1 });
 });
 
-test('fixture catch: bad-steps-in-one-spec-f1f1f1f1.txt, a real SPEC.md with two steps in one file (9,646 chars, under the bound of 10,000), read as a spec file gives K2 13 and K10 1, and no K9, item by item', () => {
+test('fixture catch: bad-steps-in-one-spec-f1f1f1f1.txt, a real SPEC.md with two steps in one file (9,646 chars, under the bound of 10,000), read as a spec file gives K2 13, K10 1 and K12 1, and no K9, item by item', () => {
   const text = fixture('bad-steps-in-one-spec-f1f1f1f1.txt');
   assert.equal(text.length, 9646);
   const stepText = (h, id) => `"${h}": a spec holds one step. The lines of another step go into its own SPEC-${id}.md.`;
@@ -1045,27 +1052,29 @@ test('fixture catch: bad-steps-in-one-spec-f1f1f1f1.txt, a real SPEC.md with two
   const expected = [
     ...headings.map(([n, , t]) => ({ key: 'K2', line: n, text: t })),
     { key: 'K10', text: 'no method meets R2, R11.' },
+    // The spec was written before a requirement line asked for its reason: none of its 11 requirements holds `because`.
+    { key: 'K12', text: 'R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11 give no reason: a requirement says, after `because`, the reader, caller or invariant that needs it.' },
   ];
   assert.deepEqual(specItems(text), expected);
   const items = specItems(text);
-  for (const key of ['K1', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8', 'K9', 'P4']) assert.deepEqual(ofKey(items, key), [], `${key}: no item`);
-  assert.deepEqual(items.map(codeOf), [...Array(13).fill('K2'), 'K10'], 'the keys stand in the order K1 to K10');
+  for (const key of ['K1', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8', 'K9', 'K11', 'K13', 'P4']) assert.deepEqual(ofKey(items, key), [], `${key}: no item`);
+  assert.deepEqual(items.map(codeOf), [...Array(13).fill('K2'), 'K10', 'K12'], 'the keys stand in the order K1 to K15');
   assert.deepEqual(specIds(text), ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11'], 'the ids of the two steps are one list: R1 to R9 of step 2 stand at their first place');
 });
 
-test('fixture catch: the same fixture read as SPEC-1.md gives the heading of step 1 today\'s text, the heading of step 2 the text of a step heading, and the file name on the 14 items', () => {
+test('fixture catch: the same fixture read as SPEC-1.md gives the heading of step 1 today\'s text, the heading of step 2 the text of a step heading, and the file name on the 15 items', () => {
   const text = fixture('bad-steps-in-one-spec-f1f1f1f1.txt');
   const items = specItems(text, { id: '1' });
   assert.deepEqual(items.map((g) => g.file), Array(items.length).fill('SPEC-1.md'));
   const k2 = ofKey(items, 'K2');
   assert.equal(k2.find((g) => g.line === 15).text, NOT_A_FIELD('## Step 1: the two templates and the checks of a write'));
   assert.equal(k2.find((g) => g.line === 59).text, '"## Step 2: the life of an entry, in the prompt and the guide": a spec holds one step. The lines of another step go into its own SPEC-2.md.');
-  assert.equal(items.length, 14);
+  assert.equal(items.length, 15);
 });
 
 test('the K items come in the order K1 to K10, then P4, whatever the line of an item; a write of a step file reads P4 alone', () => {
   const table = `| a | b |\n|---|---|\n| ${'c'.repeat(201)} | d |\n`;
-  const spec = `${SAMPLE_SPEC}\n${table}\n## Done, in use\n\n- R9. A want.\n${'e'.repeat(10000)}\nat 10:53\n`;
+  const spec = `${SAMPLE_SPEC}\n${table}\n## Done, in use\n\n- R9. A want, because the thing fails without it.\n${'e'.repeat(10000)}\nat 10:53\n`;
   assert.deepEqual(specItems(spec).map(codeOf), ['K1', 'K2', 'K3', 'K4', 'K7', 'K9', 'K10']);
   const plan = planWith(ALL_SERVED, [blockOf('8a', [pieceRow(1, '3 helpers')]), blockOf('3', [pieceRow(1, 'me')])]).replace('| outline |', '| done |');
   assert.deepEqual(planItems(plan, { specs: ['5'] }).map((g) => [g.key, g.file]), [['K5', 'PLAN.md'], ['K6', 'PLAN.md'], ['K6', 'SPEC-5.md'], ['P4', 'PLAN.md']]);
@@ -1259,7 +1268,7 @@ const runC = (w, file, opts) => linesOf(runEntry(HOOK_C, postC(SID, w, file, opt
 const planPath = (w) => planFile(w, ID8);
 const specPath = (w, id = '1') => specFileOf(w, ID8, id);
 
-test('P4 catch: plan-write.mjs after a write of PLAN.md with a Who of 3 helpers prints the item with its file and line; the same write again prints it again; no record is written', () => {
+test('P4 catch: plan-write.mjs after a write of PLAN.md with a Who of 3 helpers prints the item with its file and line; the same write again prints it again; one `rows` record is written', () => {
   const w = mkRoot();
   const text = planWith(STEPS, [blockOf('8a', [pieceRow(1, '3 helpers')])]);
   put(w, { 'PLAN.md': text });
@@ -1267,7 +1276,25 @@ test('P4 catch: plan-write.mjs after a write of PLAN.md with a Who of 3 helpers 
   const first = runEntry(HOOK_C, postC(SID, w, planPath(w)), w);
   assert.deepEqual(JSON.parse(first.stdout), { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `${HOOK_C_FIRST}\nPLAN.md:${line}: ${WHO_TEXT}` } });
   assert.equal(runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout, first.stdout);
-  assert.deepEqual(records(w, SID), [], 'a plan write appends no record: the warned records are not written');
+  assert.deepEqual(records(w, SID).map((r) => r.event), ['rows'], 'a plan write appends a rows record, once: the same write again appends no second');
+});
+
+test('K14 catch, the run: plan-write.mjs at two writes of PLAN.md with the Reason of row 8a changed and its Step kept prints the K14 item at the second write, at the row\'s line; a `rows` record is appended per write that changes the rows; the same file again prints no K14', () => {
+  const w = mkRoot();
+  const k14 = (n) => `step ${n}: the Reason changed and the Step did not since the last write. A step kept under a new reason makes the reason an excuse: drop the step and reply with the reason before a new one.`;
+  const rowsOf = (reason) => [{ n: '8a', reason, step: 'two' }, { n: '9', reason: REASON, step: 'three' }];
+  const first = planWith(STEPS);
+  put(w, { 'PLAN.md': first });
+  assert.deepEqual(runC(w, planPath(w)), [], 'the first write: no record to read K14 against, no item');
+  assert.deepEqual(records(w, SID).map((r) => [r.event, r.rows]), [['rows', rowsOf(REASON)]], 'the first write appends the rows of the plan');
+  const NEW_REASON = 'a call is refused -> the plan has no step for it -> the session that sends the call';
+  const second = first.replace(REASON, NEW_REASON);
+  assert.notEqual(second, first);
+  put(w, { 'PLAN.md': second });
+  assert.deepEqual(runC(w, planPath(w)), [HOOK_C_FIRST, `PLAN.md:${lineOf(second, '| 8a |')}: ${k14('8a')}`], 'the second write: the Reason of 8a changed, its Step did not');
+  assert.deepEqual(records(w, SID).map((r) => [r.event, r.rows]), [['rows', rowsOf(REASON)], ['rows', rowsOf(NEW_REASON)]], 'the second write appends the rows again');
+  assert.deepEqual(runC(w, planPath(w)), [], 'the same file again: the rows are the last record\'s, no K14 and no new record');
+  assert.equal(records(w, SID).length, 2);
 });
 
 test('K1 catch, repeat: the same item is printed at two writes in a row, as a line of the file with no line number; an edit that removes it prints no byte', () => {
@@ -1283,7 +1310,7 @@ test('K1 catch, repeat: the same item is printed at two writes in a row, as a li
 
 test('hook C, the prefix: an item of a spec file is named `SPEC-<id>.md`, with its line when it has one and with no line otherwise; the key is not printed', () => {
   const w = mkRoot();
-  const spec = `${addAfter(SAMPLE_SPEC, IN_SPEC, 'at 10:53')}\n- R9. A want. [5]\n`;
+  const spec = `${addAfter(SAMPLE_SPEC, IN_SPEC, 'at 10:53')}\n- R9. A want, because the thing fails without it. [5]\n`;
   put(w, { 'SPEC-2a.md': spec });
   const out = runC(w, specPath(w, '2a'));
   assert.deepEqual(out, [
@@ -1315,7 +1342,7 @@ test('hook C, the template line: a K2 or K3 item that is printed adds a last lin
   assert.equal(out.length, 3, 'a K3 item');
   assert.ok(out[1].endsWith('a table that is not the template\'s.'), out[1]);
   assert.ok(specLast(out[2]), out[2]);
-  put(w, { 'SPEC-1.md': addAfter(SAMPLE_SPEC, IN_SPEC, 'at 10:53', '- R9. A want.'), 'PLAN.md': SAMPLE_PLAN });
+  put(w, { 'SPEC-1.md': addAfter(SAMPLE_SPEC, IN_SPEC, 'at 10:53', '- R9. A want, because the thing fails without it.'), 'PLAN.md': SAMPLE_PLAN });
   out = runC(w, specPath(w));
   assert.equal(out.length, 4, 'a K1 item, a K7 item and a K10 item: no template line');
   assert.ok(!out.some((l) => l.startsWith('The fields and the tables')));
@@ -1343,7 +1370,7 @@ test('hook C: at most 12 item lines, then `and <k> more.`, then the template lin
 test('K6 catch, the run: a write of a spec file prints its K6 item and no item of the plan; a write of the plan prints its items, then the K6 items of the spec files beside it; with no PLAN.md no K6 item is printed', () => {
   const w = mkRoot();
   const spec = SAMPLE_SPEC;
-  const plan = SAMPLE_PLAN.replace('| Without it a finished spec stays and misleads the next reader | in work |', '| Without it a finished spec stays and misleads the next reader | outline |');
+  const plan = SAMPLE_PLAN.replace('| A test on a spec and a plan with two steps | in work |', '| A test on a spec and a plan with two steps | outline |');
   put(w, { 'SPEC-7.md': spec });
   assert.deepEqual(runC(w, specPath(w, '7')), [], 'no PLAN.md beside the spec file');
   put(w, { 'SPEC-7.md': spec, 'PLAN.md': plan });
@@ -1409,16 +1436,17 @@ test('K8 catch, the run: a spec file written again after a delete is read agains
   assert.deepEqual(runC(w, specPath(w)), [HOOK_C_FIRST, 'SPEC-1.md: gone since the last write: R2. Put back what he did not withdraw and you did not merge.']);
 });
 
-test('placeholder catch, the run: a plan made now from the template gives hook C no byte at a write; a spec file copied from the template gives no byte; the ids record of the copy holds no id', () => {
+test('placeholder catch, the run: a plan made now from the template gives hook C no byte at a write; a spec file copied from the template gives no byte; the rows record of the plan holds no row and the ids record of the copy no id', () => {
   const w = mkRoot();
   makeByCommand(w, SID);
   assert.equal(readFileSync(planPath(w), 'utf8'), filled(TEMPLATE, SID));
   assert.equal(runEntry(HOOK_C, postC(SID, w, planPath(w)), w).stdout, '');
-  assert.deepEqual(records(w, SID).map((r) => r.event), ['made']);
+  assert.deepEqual(records(w, SID).map((r) => r.event), ['made', 'rows']);
+  assert.deepEqual(records(w, SID)[1].rows, []);
   writeFileSync(specPath(w), SPEC_TEMPLATE);
   assert.equal(runEntry(HOOK_C, postC(SID, w, specPath(w)), w).stdout, '');
-  assert.deepEqual(records(w, SID).map((r) => r.event), ['made', 'ids']);
-  assert.deepEqual(records(w, SID)[1].ids, []);
+  assert.deepEqual(records(w, SID).map((r) => r.event), ['made', 'rows', 'ids']);
+  assert.deepEqual(records(w, SID)[2].ids, []);
   assert.equal(runEntry(HOOK_C, postC(SID, w, specPath(w), { tool: 'edit' }), w).stdout, '');
 });
 
@@ -1456,7 +1484,7 @@ test('plan-write.mjs: a subagent with its own plan folder is acted on', () => {
   put(w, { 'PLAN.md': planWith(ALL_SERVED, [blockOf('8a', [pieceRow(1, 'helpers')])]) }, SUB8);
   const out = runEntry(HOOK_C, postC(SUB, w, planFile(w, SUB8)), w);
   assert.ok(out.stdout.includes('Who stands for several sessions'));
-  assert.deepEqual(records(w, SUB), []);
+  assert.deepEqual(records(w, SUB).map((r) => r.event), ['rows']);
 });
 
 // ---- hook A: the line with the counts of the check of a write ---------------------------------------------------------
@@ -1499,7 +1527,7 @@ test('hook A, the counts line: it names the items of the check of a write per fi
   };
   const head = (w, specs) => `Plan of this session: ${planPath(w)}. ${specs.length === 0 ? 'No spec beside it.' : `Specs beside it: ${specs.join(', ')}.`}`;
   const specTwo = addAfter(SAMPLE_SPEC, IN_SPEC, 'It stood at 10:53.') + '\n## Later\n\n- x\n'; // K1, K2
-  const specOne = `${SAMPLE_SPEC}- R9. A want. [1]\n`; // K10
+  const specOne = `${SAMPLE_SPEC}- R9. A want, because the thing fails without it. [1]\n`; // K10
   const planOne = `${SAMPLE_PLAN}\n## Later\n\n- x\n`; // K2
   let r = run({ 'SPEC-2.md': specOne, 'SPEC-1.md': specTwo, 'PLAN.md': planOne });
   assert.deepEqual(r.ls, [head(r.w, ['SPEC-1.md', 'SPEC-2.md']), 'The check of a write finds 2 item(s) in SPEC-1.md, 1 in SPEC-2.md and 1 in PLAN.md; the next write of a file prints them.']);
@@ -1523,11 +1551,11 @@ test('hook A, the counts line: a K6 item counts once, under its spec file; K8 an
     put(w, files);
     return linesOf(runEntry(HOOK_A, upsA(SID, w), w)).filter((l) => l.startsWith('The check of a write'));
   };
-  const outline = SAMPLE_PLAN.replace('| Without it a finished spec stays and misleads the next reader | in work |', '| Without it a finished spec stays and misleads the next reader | outline |');
+  const outline = SAMPLE_PLAN.replace('| A test on a spec and a plan with two steps | in work |', '| A test on a spec and a plan with two steps | outline |');
   assert.deepEqual(run({ 'SPEC-1.md': SAMPLE_SPEC, 'SPEC-7.md': SAMPLE_SPEC, 'PLAN.md': outline }), ['The check of a write finds 1 item(s) in SPEC-7.md and 1 in PLAN.md; the next write of a file prints them.'], 'step 7 has no row: one item, in SPEC-7.md; the outline block of step 1 is one item of the plan');
   assert.deepEqual(run({ 'SPEC-7.md': SAMPLE_SPEC, 'PLAN.md': SAMPLE_PLAN }), ['The check of a write finds 1 item(s) in SPEC-7.md; the next write of the file prints them.']);
   assert.deepEqual(run({ 'SPEC-1.md': SAMPLE_SPEC, 'PLAN.md': SAMPLE_PLAN.replace('| 1 | me |', '| 1 | 3 helpers |') }), [], 'a P4 item is not counted');
-  assert.deepEqual(run({ 'SPEC-1.md': `${SAMPLE_SPEC}- R9. A want. [1]\n- R10. A want. [1]\n`, 'PLAN.md': SAMPLE_PLAN }), ['The check of a write finds 1 item(s) in SPEC-1.md; the next write of the file prints them.'], 'K10 is one item for the file');
+  assert.deepEqual(run({ 'SPEC-1.md': `${SAMPLE_SPEC}- R9. A want, because the thing fails without it. [1]\n- R10. A want, because the thing fails without it. [1]\n`, 'PLAN.md': SAMPLE_PLAN }), ['The check of a write finds 1 item(s) in SPEC-1.md; the next write of the file prints them.'], 'K10 is one item for the file');
   assert.deepEqual(run({ 'PLAN.md': SAMPLE_PLAN }), [], 'no spec beside a plan: no item');
   assert.deepEqual(run({ 'SPEC.md': `${SAMPLE_SPEC}\n## Later\n`, 'PLAN.md': SAMPLE_PLAN }), [], 'SPEC.md is not a spec file: it is not read');
 });
@@ -1658,7 +1686,7 @@ test('hook B, R2 text: the reviewer line names the spec of the step when its fil
   assert.equal(lines.length, 10);
   assert.equal(lines[0], `Blocked by plan-dispatch.mjs: step 8a of ${planFile(r.w, ID8)} has 3 pieces for other sessions and no ${review}.`);
   assert.equal(lines[1], R2_T1(`It reads ${planFile(r.w, ID8)} and the spec of the step, ${join(planDir(r.w, ID8), 'SPEC-8a.md')}, and writes ${review}.`));
-  assert.equal(lines[2], '1. A bar of the spec no step reaches when the steps are done as written; a step whose Serves cell names neither the want it serves nor what goes wrong without it.');
+  assert.equal(lines[2], '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.');
   assert.equal(lines[3], '2. What it would have to ask before it could do the first piece of step 8a from these files.');
   assert.equal(lines[4], '3. A wrong result of a piece that its Shown done by passes.');
   assert.equal(lines[5], '4. A row that stands for the work of several sessions.');
@@ -1674,7 +1702,7 @@ test('hook B, R2 text, as one text: the refusal for a held step is the first lin
   const whole = (r, reads, review) => [
     `Blocked by plan-dispatch.mjs: step 8a of ${planFile(r.w, ID8)} has 3 pieces for other sessions and no ${review}.`,
     R2_T1(reads),
-    '1. A bar of the spec no step reaches when the steps are done as written; a step whose Serves cell names neither the want it serves nor what goes wrong without it.',
+    '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.',
     '2. What it would have to ask before it could do the first piece of step 8a from these files.',
     '3. A wrong result of a piece that its Shown done by passes.',
     '4. A row that stands for the work of several sessions.',
@@ -1934,7 +1962,7 @@ test('no switch a1: hook C, a session the human talks to: a write of PLAN.md, of
     const step = blockOf('8a', [pieceRow(1, '3 helpers')]);
     put(w3, { 'step-8a.md': step });
     assert.deepEqual(lineOfC(w3, SID, join(planDir(w3, ID8), 'step-8a.md')), [HOOK_C_FIRST, `step-8a.md:${lineOf(step, '3 helpers')}: ${WHO_TEXT}`], `step-8a.md: ${state}`);
-    assert.deepEqual(records(w1, SID), [], `a plan write appends no record: ${state}`);
+    assert.deepEqual(records(w1, SID).map((r) => r.event), ['rows'], `a plan write appends a rows record and no other: ${state}`);
   }
 });
 
@@ -1967,7 +1995,7 @@ test('no switch a3: hook C, a bare-uuid session: acted on when its plan folder e
     put(w, { 'SPEC-1.md': addAfter(SAMPLE_SPEC, IN_SPEC, 'It stood at 10:53.') }, SUB_ID8);
     const spec = lineOfC(w, SUB, specFileOf(w, SUB_ID8, '1'));
     assert.ok(spec.some((l) => l.startsWith('SPEC-1.md: a date or a time in 1 line(s)')), `its spec file: ${state}: ${spec.join(' | ')}`);
-    assert.deepEqual(records(w, SUB).filter((r) => r.event !== 'ids'), [], `no plan record for it: ${state}`);
+    assert.deepEqual(records(w, SUB).filter((r) => r.event !== 'ids' && r.event !== 'rows'), [], `no plan record for it: ${state}`);
   }
 });
 
@@ -2080,7 +2108,7 @@ test('writeItems later, the size is text.length in UTF-16 units: 10000 chars of 
 });
 
 test('writeItems later, no check of form runs on it: a date, a heading that is no field, a Who of 3 helpers, a done step and a want no method meets give no item at 10000 chars and no item but K9 at 10001', () => {
-  const body = 'It stood at 10:53 on 2026-12-03.\n\n## Later 1\n\n- x\n\n| Piece | Who | Produces | Shown done by | State |\n|---|---|---|---|---|\n| 1 | 3 helpers | f1.md | B1 | in work |\n\n| # | Step | Serves | State |\n|---|---|---|---|\n| 1 | a thing | B1 | done |\n\n- R9. A want. [1]\n\n## Step 3: x\n\n';
+  const body = 'It stood at 10:53 on 2026-12-03.\n\n## Later 1\n\n- x\n\n| Piece | Who | Produces | Shown done by | State |\n|---|---|---|---|---|\n| 1 | 3 helpers | f1.md | B1 | in work |\n\n| # | Reason | Step | Proved by | State |\n|---|---|---|---|---|\n| 1 | a -> b -> c | a thing | B1 | done |\n\n- R9. A want, because the thing fails without it. [1]\n\n## Step 3: x\n\n';
   const sized = (n) => body + 'a'.repeat(n - body.length);
   assert.ok(planItems(sized(9000)).length > 0, 'control: the same text read as a plan has items');
   assert.deepEqual(writeItems('later', sized(10000)), []);

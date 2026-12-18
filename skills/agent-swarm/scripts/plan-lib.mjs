@@ -21,13 +21,15 @@
 //   Hook B, at a `subagent` call: makes the plan of a session the human talks to when it has no plan; refuses the call
 //     while the Steps table of the plan has no filled row (R1), and while a step that sends out two or more sessions has no
 //     review by a reviewer (R2).
-//   Hook C, after a write of PLAN.md, SPEC-<id>.md, step-*.md or PLAN-LATER.md: prints the items of the checks K1 to K10 and P4 that the
+//   Hook C, after a write of PLAN.md, SPEC-<id>.md, step-*.md or PLAN-LATER.md: prints the items of the checks K1 to K15 and P4 that the
 //     file on disk has (writeItems), at a write as long as the item stands. K1 a date or a time in a line, K2 a heading that
 //     is not a field, K3 a table that is not the template's, K4 a table cell over 200 chars, K5 a State cell that is not a
 //     state, K6 a spec file and a plan row that name different steps (and a plan block with no row), K7 a requirement with
 //     no message of his and no (mine), K8 an id gone since the last write, K9 a size over the bound, K10 a requirement no
-//     method meets, P4 a Who cell that stands for several sessions. K8 compares the ids with the last `ids` record of the
-//     file in the session's state file.
+//     method meets, K11 a step in work of the plan whose block has no `Path:` line, K12 a requirement with no `because`,
+//     K13 a rule of the plan with no `because`, K14 a Steps row whose Reason changed and whose Step did not since the last write,
+//     K15 a filled Steps row with no Reason, P4 a Who cell that stands for several sessions. K8 compares the ids with the last
+//     `ids` record of the file in the session's state file; K14 compares the rows (planStepRows) with the last `rows` record of the file.
 //     The later plan, PLAN-LATER.md, holds the work whose turn has not come and reads K9 alone, with a text of its own.
 // A hook that meets an error prints no byte, writes one line to errors.log and exits 0: the message and the call go
 // through. Output: Claude Code's JSON on stdout, exit 0 (a deny at UserPromptSubmit would drop the human's message).
@@ -737,7 +739,7 @@ function r2(ctx, step, cc) {
   return [
     `Blocked by plan-dispatch.mjs: step ${step.n} of ${step.file} has ${step.k} pieces for other sessions and no ${step.review}.`,
     `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: ${reviewerIs}, and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). ${reads} Its task:`,
-    '1. A bar of the spec no step reaches when the steps are done as written; a step whose Serves cell names neither the want it serves nor what goes wrong without it.',
+    '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.',
     `2. What it would have to ask before it could do the first piece of step ${step.n} from these files.`,
     '3. A wrong result of a piece that its Shown done by passes.',
     '4. A row that stands for the work of several sessions.',
@@ -820,11 +822,15 @@ export const LATER_NAME = 'PLAN-LATER.md';
 const SPEC_FIELDS = /^(What it is|Requirements|Methods|Bars|Open)$/;
 /** A level 2 heading of a spec file that names a step: the text of K2 for it says a spec holds one step. */
 const SPEC_STEP_HEADING = /^Step (\S+): \S/;
-const PLAN_H2 = [/^Steps$/, /^How he wants the work done$/];
+/** The heading of the plan's section of his rules: K13 reads its list lines. */
+const RULES_H2 = /^How he wants the work done$/;
+const PLAN_H2 = [/^Steps$/, RULES_H2];
+/** The word that starts a reason in a requirement line and a rule line (K12, K13). */
+const BECAUSE = /\bbecause\b/i;
 /** The header rows of the tables of the two templates: the cells trimmed, lower case, joined with `|`. */
 const TEMPLATE_HEADERS = {
   spec: ['#|what it does|why it holds|where it stops|meets', '#|deliverable|checked by|passes when'],
-  plan: ['#|step|serves|state', 'piece|who|produces|shown done by|state'],
+  plan: ['#|reason|step|proved by|state', 'piece|who|produces|shown done by|state'],
 };
 const STEP_STATE = /^(outline|in work|waits for \S.*)$/;
 const PIECE_STATE = /^(waits for \S.*|in work|runs: \S+|passed)$/;
@@ -1007,6 +1013,91 @@ function k10(f, unfilled) {
   const unmet = ids.filter((id) => !met.has(id));
   return unmet.length === 0 ? [] : [{ key: 'K10', text: `no method meets ${listOf(unmet, 12)}.` }];
 }
+
+/** A line with its backtick spans removed: a word quoted in backticks is not the line's own reason (K12, K13). */
+const unquoted = (l) => l.replace(/`[^`]*`/g, '');
+
+/** The lines of the block under heading `k` of `h2` (the headings of level 2 of `f`), as `[from, to)` 0-based indexes of `f.flat`. */
+const blockOf = (f, h2, k) => [h2[k].line, k + 1 < h2.length ? h2[k + 1].line - 1 : f.flat.length];
+
+/**
+ * K11: one item per step in work at level 2 of the plan (STEP_IN_WORK), at the line of its heading, when its block, up to the
+ * next heading of level 2, has no line outside fences that starts with `Path:` and goes on with text. The template's own
+ * `Path:` line counts as one: hook A names it as not filled in.
+ */
+function k11(plan) {
+  const h2 = plan.heads.filter((h) => h.level === 2);
+  return h2.flatMap((h, k) => {
+    const m = STEP_IN_WORK.exec(plan.lines[h.line - 1]);
+    if (m === null) return [];
+    const [from, to] = blockOf(plan, h2, k);
+    if (plan.flat.slice(from, to).some((l) => /^Path:\s*\S/.test(l))) return [];
+    return [{ key: 'K11', line: h.line, text: `the block of step ${m[1].replace(/\.$/, '')} has no \`Path:\` line: the goal > its part > the unit of this step > the file in hand.` }];
+  });
+}
+
+/**
+ * K12: the requirement lines of a spec that do not hold the word `because`, by their ids, the first 12 and then ` and <m> more`,
+ * as one item with no line. A line is read with its backtick spans removed.
+ */
+function k12(f, unfilled) {
+  const missing = [...new Set(requirementLines(f, unfilled).filter((r) => !BECAUSE.test(unquoted(f.flat[r.line - 1]))).map((r) => r.id))];
+  return missing.length === 0 ? [] : [{ key: 'K12', text: `${listOf(missing, 12)} give no reason: a requirement says, after \`because\`, the reader, caller or invariant that needs it.` }];
+}
+
+/**
+ * K13: the rule lines of a plan that do not hold the word `because`, by their line numbers, the first 12 and then ` and <m> more`,
+ * as one item with no line. A rule line is a line that starts with `- ` in the section `How he wants the work done`, outside
+ * fences, that is not a placeholder line; it is read with its backtick spans removed.
+ */
+function k13(plan, unfilled) {
+  const h2 = plan.heads.filter((h) => h.level === 2);
+  const missing = [];
+  h2.forEach((h, k) => {
+    if (!RULES_H2.test(h.text)) return;
+    const [from, to] = blockOf(plan, h2, k);
+    for (let i = from; i < to; i++) {
+      if (!plan.flat[i].startsWith('- ') || isPlaceholder(unfilled, plan, i + 1)) continue;
+      if (!BECAUSE.test(unquoted(plan.flat[i]))) missing.push(i + 1);
+    }
+  });
+  return missing.length === 0 ? [] : [{ key: 'K13', text: `${missing.length} rule(s) with no \`because\`: line(s) ${listOf(missing, 12)}. A rule says, after \`because\`, how the system runs that makes it hold: input -> current behavior -> reader or caller.` }];
+}
+
+/** A cell with its runs of white space made one space and trimmed. */
+const oneSpace = (cell) => String(cell ?? '').replace(/\s+/g, ' ').trim();
+
+/**
+ * The filled rows (stepRowsOf) of the Steps table of a plan whose header is the template's (TEMPLATE_HEADERS.plan[0]), as
+ * `{ n, reason, step, line }`: `n` the bare `#` cell, `reason` and `step` the cells in one space (oneSpace), `line` 1-based. A plan
+ * whose Steps table has another header has no such row.
+ */
+function templateStepRows(lines) {
+  const { rows, header } = stepRowsOf(lines);
+  if (header === null || header.map((c) => c.toLowerCase()).join('|') !== TEMPLATE_HEADERS.plan[0]) return [];
+  return rows.map((r) => ({ n: bare(r.cells[0]), reason: oneSpace(r.cells[1]), step: oneSpace(r.cells[2]), line: r.line }));
+}
+
+/** The rows of the plan text, as hook C keeps them in a `rows` record: `[{ n, reason, step }]` (templateStepRows, lines in fences left out). */
+export const planStepRows = (text) => templateStepRows(outsideFences(splitLines(text))).map(({ n, reason, step }) => ({ n, reason, step }));
+
+/**
+ * K14: one item per filled Steps row, at the row's line, whose `#` is in `before` (the `rows` of the last `rows` record of the
+ * file) with a reason there (isFilled: a cell left as the template's placeholder has none), whose Reason differs from that one
+ * and whose Step is the same. With `before` null no row is read.
+ */
+function k14(rows, before) {
+  if (before === null) return [];
+  const was = new Map(before.map((r) => [r.n, r]));
+  return rows.filter((r) => {
+    const b = was.get(r.n);
+    return b !== undefined && isFilled(b.reason) && b.reason !== r.reason && b.step === r.step;
+  }).map((r) => ({ key: 'K14', line: r.line, text: `step ${r.n}: the Reason changed and the Step did not since the last write. A step kept under a new reason makes the reason an excuse: drop the step and reply with the reason before a new one.` }));
+}
+
+/** K15: one item per filled Steps row with no reason in its Reason cell (empty, or the template's `<...>`), at the row's line. */
+const k15 = (rows) => rows.filter((r) => !isFilled(r.reason)).map((r) => ({ key: 'K15', line: r.line, text: `step ${r.n} has no reason: the Reason cell says input -> current behavior -> reader or caller.` }));
+
 /** P4: per piece row of a step in work whose Who cell stands for several sessions (a number and a role word, a plural role word, or an `x` count). */
 const ROLE_WORDS = ['helper', 'investigator', 'implementer', 'reviewer', 'designer', 'lead', 'test writer'];
 const roleRe = (suffix) => ROLE_WORDS.map((w) => w.replace(' ', '\\s+') + suffix).join('|');
@@ -1027,16 +1118,17 @@ export function p4Items(lines) {
 }
 
 /**
- * The items of a write of `kind` ('spec', 'plan' or 'step'): `{ key, line?, text, file? }`, in the order K1 to K10, then P4. `key` is
- * `K1` to `K10` or `P4`; `line` is 1-based and absent for an item of the file; `file` is `PLAN.md` for the plan, `SPEC-<id>.md` for
+ * The items of a write of `kind` ('spec', 'plan' or 'step'): `{ key, line?, text, file? }`, in the order K1 to K15, then P4. `key` is
+ * `K1` to `K15` or `P4`; `line` is 1-based and absent for an item of the file; `file` is `PLAN.md` for the plan, `SPEC-<id>.md` for
  * a spec given its `id` (else no `file`), and a step file has no `file`. For a spec: `id` is the step id of the file; `other` is the text
  * of the PLAN.md beside it, or null: with `id` and `other` K6 is read (the item of this spec file alone); `ids` is the array of the
  * last `ids` record of the file, or null: with it K8 is read. For a plan: `specs` is the array of the ids of the spec files beside it
- * (`[]` when left out): their K6 items stand after the plan's own, in the natural order of the ids. A step file reads P4 alone.
+ * (`[]` when left out): their K6 items stand after the plan's own, in the natural order of the ids; `rows` is the array of the last
+ * `rows` record of the file, or null: with it K14 is read. A step file reads P4 alone.
  * Kind `later`, the later plan (LATER_NAME), reads K9 alone, at LATER_MAX chars and with its own text; its items have `file` LATER_NAME.
  * A line that is a placeholder line of a template (unfilledSet) gives no item.
  */
-export function writeItems(kind, text, { id = null, other = null, ids = null, specs = [] } = {}) {
+export function writeItems(kind, text, { id = null, other = null, ids = null, specs = [], rows = null } = {}) {
   if (kind === 'step') return p4Items(splitLines(text));
   if (kind === 'later') return k9(text, LATER_MAX, K9_LATER_TAIL).map((g) => ({ file: LATER_NAME, ...g }));
   if (kind !== 'spec' && kind !== 'plan') throw new Error(`writeItems: unknown kind ${kind}`);
@@ -1047,10 +1139,11 @@ export function writeItems(kind, text, { id = null, other = null, ids = null, sp
   let rest;
   if (kind === 'spec') {
     k6Items = id === null || other === null ? [] : k6Spec(id, scanFile('plan', other));
-    rest = [...k7(f, unfilled), ...(ids === null ? [] : k8(idsOf(f, unfilled), ids)), ...k9(text, SPEC_MAX, K9_SPEC_TAIL), ...k10(f, unfilled)];
+    rest = [...k7(f, unfilled), ...(ids === null ? [] : k8(idsOf(f, unfilled), ids)), ...k9(text, SPEC_MAX, K9_SPEC_TAIL), ...k10(f, unfilled), ...k12(f, unfilled)];
   } else {
     k6Items = [...k6Plan(f), ...[...specs].sort(naturalCompare).flatMap((sid) => k6Spec(sid, f))];
-    rest = [...k9(text, PLAN_MAX, K9_PLAN_TAIL), ...p4Items(f.lines)];
+    const stepRows = templateStepRows(f.flat);
+    rest = [...k9(text, PLAN_MAX, K9_PLAN_TAIL), ...k11(f), ...k13(f, unfilled), ...k14(stepRows, rows), ...k15(stepRows), ...p4Items(f.lines)];
   }
   const name = kind === 'plan' ? 'PLAN.md' : (id === null ? null : `SPEC-${id}.md`);
   const items = [...k1(f), ...k2(f, unfilled, id), ...k3, ...k4, ...k5, ...k6Items, ...rest];
@@ -1076,7 +1169,8 @@ const MAX_ITEM_LINES = 12;
  * human talks to in its folder, a subagent whose plan folder exists): the items of the file on disk (writeItems), the first 12
  * of them with a count of the rest, or null (no byte) when the file gives no item. A spec write also reads K6 against the PLAN.md beside it and K8 against the last
  * `ids` record of the file in the session's state file; after its checks it appends an `ids` record when the ids differ from
- * that one. A plan write reads K6 for the spec files beside it.
+ * that one. A plan write reads K6 for the spec files beside it and K14 against the last `rows` record of the file; after its checks
+ * it appends a `rows` record (planStepRows) when the rows differ from that one.
  */
 export function planWriteAnswer(input) {
   const ctx = actContext(input, { writeCall: true });
@@ -1096,7 +1190,10 @@ export function planWriteAnswer(input) {
     const ids = specIds(text);
     if (last === undefined || JSON.stringify(last.ids) !== JSON.stringify(ids)) appendRecord(ctx.sessionId, { event: 'ids', time: now().toISOString(), file, ids });
   } else if (kind === 'plan') {
-    items = writeItems(kind, text, { specs: specFilesOf(dirname(path)).map((s) => s.id) });
+    const last = readRecords(ctx.sessionId).filter((r) => r.event === 'rows' && r.file === file).at(-1);
+    items = writeItems(kind, text, { specs: specFilesOf(dirname(path)).map((s) => s.id), rows: last?.rows ?? null });
+    const rows = planStepRows(text);
+    if (last === undefined || JSON.stringify(last.rows) !== JSON.stringify(rows)) appendRecord(ctx.sessionId, { event: 'rows', time: now().toISOString(), file, rows });
   } else {
     items = writeItems(kind, text);
   }

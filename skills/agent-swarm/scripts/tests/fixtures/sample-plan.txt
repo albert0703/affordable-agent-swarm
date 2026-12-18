@@ -4,14 +4,15 @@ Holder: session-f1f1f1f1-0000-4000-8000-000000000001, since 2026-12-09 10:51. Th
 
 ## Steps
 
-| # | Step | Serves | State |
-|---|---|---|---|
-| 1 | A finished step leaves its files | Without it a finished spec stays and misleads the next reader | in work |
-| 2 | The 10 prepared runs of a called session | With no run, it is not known whether a called session stops routing back | waits for a reason he has seen |
-| 3 | The tests of the dispatch form that are not written | The caller's half has no control | outline |
+| # | Reason | Step | Proved by | State |
+|---|---|---|---|---|
+| 1 | a step he calls finished -> its spec file and row stay -> the next reader of the plan works from a finished step | A finished step leaves its files | A test on a spec and a plan with two steps | in work |
+| 2 | no run of a called session -> it is not known whether it stops routing back -> the caller that depends on it | The 10 prepared runs of a called session | The 10 runs, each read | waits for a reason he has seen |
+| 3 | no test of the dispatch form -> the caller's half has no control -> the caller of the dispatch | The tests of the dispatch form that are not written | The tests, run | outline |
 
 ## Step 1, in work: a finished step leaves its files
 
+Path: a session's spec and plan end with their step > the life cycle of the files > a finished step leaves its files > `draft\plan-step.mjs`
 The command first, then the check. Material: `cycle.md`, the current templates judged and the counts of five real files.
 To think through: how a step that waits is told apart from a step that is finished [1000]
 
@@ -22,5 +23,5 @@ To think through: how a step that waits is told apart from a step that is finish
 
 ## How he wants the work done
 
-- The next step is mine to take; one question per reply. [1000]
-- A text goes into the reply in full; he is the check of a text. [1000]
+- The next step is mine to take, with one question per reply, because he answers one thing at a time. [1000]
+- A text goes into the reply in full, because he is the check of a text. [1000]

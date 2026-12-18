@@ -41,7 +41,7 @@ const REMINDER = (n, seqs) => `agent-swarm: ${n} messages of the human since you
 
 // ---- today's lines (a run of the plugin before the change) --------------------------------------------------------------------------
 const PLAN_LINE = (c, { specs = [], made = false, later = false } = {}) => `Plan of this session: ${c.planPath}${made ? ' (made now)' : ''}. ${specs.length === 0 ? 'No spec beside it.' : `Specs beside it: ${specs.join(', ')}.`}${later ? ' Later plan beside it: PLAN-LATER.md.' : ''}`;
-const NOT_FILLED = 'Not filled in, PLAN.md: lines 1, 9, 11, 13, 14, 18, 22.'; // the blank plan of plan-template.md
+const NOT_FILLED = 'Not filled in, PLAN.md: lines 1, 4, 10, 12, 14, 15, 16, 20, 24.'; // the blank plan of plan-template.md
 // `dump-transcript.cjs --transcript <the file of B10b>` with no --human, for the four lines of that test, as the reader printed them before the change.
 const READER_DEFAULT_BEFORE = [
   '[seq 1] 2099-03-02T10:01:00.000Z user | first typed message',
@@ -88,12 +88,12 @@ function touch(file, minute) {
 const FILLED_PLAN = [
   '# The checkout page asks for a postcode', '',
   `Holder: session-${SID}, since 2099-03-02 09:00. The spec of step N is SPEC-N.md beside this file.`, '',
-  '## Steps', '', '| # | Step | Serves | State |', '|---|---|---|---|',
-  '| 1 | Add the postcode field | "the page asks for a postcode" [12] | in work |', '',
-  '## Step 1, in work: the postcode field', '', 'The order of the work. Material: the checkout form.',
+  '## Steps', '', '| # | Reason | Step | Proved by | State |', '|---|---|---|---|---|',
+  '| 1 | a customer orders -> the page takes no postcode -> the carrier that delivers the order | Add the postcode field | a test of the form | in work |', '',
+  '## Step 1, in work: the postcode field', '', 'Path: the checkout page asks for a postcode > the checkout form > the postcode field > the form',
   'To think through: whether the field is required [12]', '',
   '| Piece | Who | Produces | Shown done by | State |', '|---|---|---|---|---|', '| 1 | me | the form | B1 | in work |', '',
-  '## How he wants the work done', '', '- The form keeps its layout. [12]', '',
+  '## How he wants the work done', '', '- The form keeps its layout, because a moved field breaks the page a returning customer knows. [12]', '',
 ].join('\n');
 // A spec file with every place of spec-template.md filled in, for step 1 (the plan has a row for it), so that the check of a write adds no line to hook A's output.
 const SPEC_TEXT = [
@@ -102,7 +102,7 @@ const SPEC_TEXT = [
   'A requirement is his, with the seq of his messages in [ ], or it is marked (mine).',
   'A later message of his extends a requirement or sets another target, unless his words say it replaces the requirement.', '',
   '## What it is', '', 'The checkout page gets a postcode field that the customer fills in.', '',
-  '## Requirements', '', '- R1. The page asks for a postcode. [12]', '',
+  '## Requirements', '', '- R1. The page asks for a postcode, because an order with no postcode cannot be delivered. [12]', '',
   '## Methods', '', '| # | What it does | Why it holds | Where it stops | Meets |', '|---|---|---|---|---|',
   '| M1 | A text field above the pay button | It is where the customer looks | A foreign format is not checked | R1 |', '',
   '## Bars', '', '| # | Deliverable | Checked by | Passes when |', '|---|---|---|---|',
@@ -370,7 +370,7 @@ test('B9 hook A, main, the line at 5, then PLAN.md changed, then 5 more messages
   const first = transcriptOf(growing(5)); // the fifth message is at seq 9
   writeTranscript(c, first.records);
   assertReminded(outputOf(c), PLAN_LINE(c), 5, [1, 3, 5, 7, 9], 'the line at 5 before the change');
-  appendFileSync(c.planPath, '- A rule of his, put into the plan after the line. [12]\n');
+  appendFileSync(c.planPath, '- A rule of his, put into the plan after the line, because the work goes wrong without it. [12]\n');
   touch(c.planPath, 9.5);
   for (let n = 6; n <= 10; n += 1) {
     writeTranscript(c, transcriptOf(growing(n)).records);

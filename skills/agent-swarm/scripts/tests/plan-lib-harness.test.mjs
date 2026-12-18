@@ -71,15 +71,15 @@ const planFolders = (w) => readdirSync(join(w.cwd, 'plan')).sort();
 const HELD_PLAN = [
   '# The work', '',
   `Holder: ${SID}, since 2026-12-03 08:00. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`, '',
-  '## How he wants the work done', '', '- A rule of his. [2683]', '',
-  '## Steps', '', '| # | Step | Serves | State |', '|---|---|---|---|', '| 1 | Write the code | B1 | in work |', '',
-  '## Step 1, in work: build it', '', 'The text of the step.', '',
+  '## How he wants the work done', '', '- A rule of his, because the work goes wrong without it. [2683]', '',
+  '## Steps', '', '| # | Reason | Step | Proved by | State |', '|---|---|---|---|---|', '| 1 | a call -> it goes through -> the session that sends it | Write the code | B1 | in work |', '',
+  '## Step 1, in work: build it', '', 'Path: the goal > its part > the unit > the file', '',
   '| Piece | Who | Produces | Shown done by | State |', '|---|---|---|---|---|',
   '| 1 | implementer | out1.txt | B1 | in work |', '| 2 | reviewer | out2.txt | B1 | in work |', '',
 ].join('\n');
 /** A spec of step 1 whose one requirement line has no seq and no (mine): one K7 item and no other. */
 const SPEC_K7 = [
-  '# A thing', '', '## What it is', '', 'A thing.', '', '## Requirements', '', '- R1. A want with no seq.', '',
+  '# A thing', '', '## What it is', '', 'A thing.', '', '## Requirements', '', '- R1. A want with no seq, because the thing fails without it.', '',
   '## Methods', '', '| # | What it does | Why it holds | Where it stops | Meets |', '|---|---|---|---|---|', '| M1 | does | holds | stops | R1 |', '',
   '## Bars', '', '| # | Deliverable | Checked by | Passes when |', '|---|---|---|---|', '| B1 | a thing | a run | it passes |', '',
   '## Open', '', '- O1. A question. Settled by: him. Waits for it: M1.', '',
@@ -153,7 +153,7 @@ const A_DSH = (w) => [
 const R2_DSH = (w) => [
   `Blocked by plan-dispatch.mjs: step 1 of ${planFile(w)} has 2 pieces for other sessions and no ${reviewFile(w)}.`,
   `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its prompt's first line is "agent-swarm: reviewer", and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(w)} and writes ${reviewFile(w)}. Its task:`,
-  '1. A bar of the spec no step reaches when the steps are done as written; a step whose Serves cell names neither the want it serves nor what goes wrong without it.',
+  '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.',
   '2. What it would have to ask before it could do the first piece of step 1 from these files.',
   '3. A wrong result of a piece that its Shown done by passes.',
   '4. A row that stands for the work of several sessions.',

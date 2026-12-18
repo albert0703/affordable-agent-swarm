@@ -9,10 +9,10 @@ A command and a check of the skill `subagent-task-division`. The session that ho
 
 ## Requirements
 
-- R1. When a step finishes, its spec file is deleted at that time, without his asking. [10000, 10000]
-- R2. No line says that a step was finished. [10000]
-- R3. His feedback on how the session works, and the later steps, stand after the deletion. [1000, 1000]
-- R4. Work of the step that is not finished stands as later steps of the plan. (mine)
+- R1. When a step finishes, its spec file is deleted at that time, without his asking, because the one who reads the plan next would take a finished step for one in work. [10000, 10000]
+- R2. No line says that a step was finished, because the reader of a spec acts on what holds now, and a line on what happened changes no act. [10000]
+- R3. His feedback on how the session works, and the later steps, stand after the deletion, because the session that resumes after a compaction works by them. [1000, 1000]
+- R4. Work of the step that is not finished stands as later steps of the plan, because the session that deletes a step reads the plan for the work still to do. (mine)
 
 ## Methods
 

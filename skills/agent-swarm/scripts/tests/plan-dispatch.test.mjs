@@ -103,11 +103,13 @@ const denyOf = (r) => {
   return out.hookSpecificOutput.permissionDecisionReason;
 };
 
-// The plan form of plan-template.md: a Steps table with the column Serves, a section of his rules, a pieces table of five columns.
-function planText({ known = ['- A rule of his. [2683]'], steps = [['1', 'Write the code', 'B1', 'outline']], tail = [], withSteps = true } = {}) {
+// The plan form of plan-template.md: a Steps table with the columns Reason, Step and Proved by, a section of his rules, a pieces table of five columns.
+// A row of `steps` is `[#, step, proved by, state]`; planText puts the same filled Reason cell after the `#`.
+const REASON = 'a call -> it goes through -> the session that sends it';
+function planText({ known = ['- A rule of his, because the work goes wrong without it. [2683]'], steps = [['1', 'Write the code', 'B1', 'outline']], tail = [], withSteps = true } = {}) {
   return ['# The work', '', `Holder: ${SID}, since 2026-12-03 08:00. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`, '',
     '## How he wants the work done', '', ...known, '',
-    ...(withSteps ? ['## Steps', '', '| # | Step | Serves | State |', '|---|---|---|---|', ...steps.map((r) => `| ${r.join(' | ')} |`), ''] : []),
+    ...(withSteps ? ['## Steps', '', '| # | Reason | Step | Proved by | State |', '|---|---|---|---|---|', ...steps.map(([id, ...rest]) => `| ${[id, REASON, ...rest].join(' | ')} |`), ''] : []),
     ...tail].join('\n');
 }
 const stepBlock = (n, whos) => [`## Step ${n}, in work: build it`, '', 'The text of the step.', '',
@@ -126,7 +128,7 @@ const expectedR1 = (w, id8) => `Blocked by plan-dispatch.mjs: ${planFile(w, id8)
 const expectedR2 = (w, id8, sid, n, k, file, specName = null) => [
   `Blocked by plan-dispatch.mjs: step ${n} of ${file} has ${k} pieces for other sessions and no ${reviewPath(w, id8, n)}.`,
   `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its prompt's first line is "agent-swarm: reviewer", and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(w, id8)} ${specName === null ? '' : `and the spec of the step, ${join(planDir(w, id8), specName)}, `}and writes ${reviewPath(w, id8, n)}. Its task:`,
-  '1. A bar of the spec no step reaches when the steps are done as written; a step whose Serves cell names neither the want it serves nor what goes wrong without it.',
+  '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.',
   `2. What it would have to ask before it could do the first piece of step ${n} from these files.`,
   '3. A wrong result of a piece that its Shown done by passes.',
   '4. A row that stands for the work of several sessions.',
@@ -170,7 +172,7 @@ test('T19: B, no plan, the state\'s last record is made (the session removed its
 
 test('T20: B, the Steps table has no filled row, one case per way: a deny with R1, 7 times; the plan is not changed', () => {
   const cases = [
-    ['the template row alone', planText({ steps: [['1', '<what the step produces>', '<the want it serves, or what goes wrong without the step>', 'outline']] })],
+    ['the template row alone', planText({ steps: [['1', '<the unit (the item, what reads it, what uses it) in its target state>', '<the run that shows it>', 'outline']] })],
     ['no section Steps', planText({ withSteps: false })],
     ['Steps table with no row', planText({ steps: [] })],
     ['a row with an empty Step cell', planText({ steps: [['1', '', 'B1', 'outline']] })],
@@ -188,7 +190,7 @@ test('T20: B, the Steps table has no filled row, one case per way: a deny with R
 
 test('T21: B, lines not filled in in the step block and in the rules section alone, a filled Steps row: no stdout', () => {
   const w = mkWork();
-  const known = '- <a rule for how the session works> [<seq>]';
+  const known = '- <a rule for how the session works>, because <input> -> <current behavior> -> <reader or caller> [<seq>]';
   // The step block of the template itself: the lines of it with a <...> are not filled in; they do not count.
   const lines = TEMPLATE.split('\n');
   const block = lines.slice(lines.indexOf('## Step <n>, in work: <name>'), lines.indexOf('## How he wants the work done'));
@@ -306,7 +308,7 @@ test('T42: B, the headings `## Steps` with a tab after, `## 2. The steps` and `#
     writePlan(w, ID8, text);
     assert.equal(run(pre(SID, w, IMPLEMENTER), w).stdout, '', heading);
   }
-  const unfilled = planText({ steps: [['1', '<what the step produces>', '<the want it serves, or what goes wrong without the step>', 'outline']] }).replace('## Steps\n', '## Steps\t\n');
+  const unfilled = planText({ steps: [['1', '<the unit (the item, what reads it, what uses it) in its target state>', '<the run that shows it>', 'outline']] }).replace('## Steps\n', '## Steps\t\n');
   writePlan(w, ID8, unfilled);
   assert.equal(denyOf(run(pre(SID, w, IMPLEMENTER), w)), expectedR1(w, ID8));
 });

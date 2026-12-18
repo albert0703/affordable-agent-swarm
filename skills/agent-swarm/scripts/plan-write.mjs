@@ -13,6 +13,10 @@
 //   K8  an id of the spec gone since the last write (against the last `ids` record of the file);
 //   K9  a spec over 10,000 chars, a plan over 10,000, a later plan (`PLAN-LATER.md`) over 10,000, which reads K9 alone;
 //   K10 a requirement of the spec that no method meets;
+//   K11 a step in work of the plan whose block has no `Path:` line (the goal > its part > the unit of this step > the file in hand);
+//   K12 a requirement of the spec with no `because`;   K13 a rule of the plan's `How he wants the work done` with no `because`;
+//   K14 a Steps row of the plan whose Reason changed and whose Step did not since the last write (against the last `rows` record of the file);
+//   K15 a filled Steps row of the plan with no Reason;
 //   P4  a Who cell that stands for several sessions (a step file reads P4 alone).
 // It denies nothing. An item is printed at a write of its file as long as it stands (12 lines at most, then `and <k> more.`);
 // a K2 or K3 item adds a last line with the path of the file's template. A file of another name, a session that is not acted

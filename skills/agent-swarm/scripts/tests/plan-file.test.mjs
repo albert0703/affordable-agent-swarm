@@ -184,15 +184,16 @@ function makeViaBridge(w, sid) {
 }
 
 // A plan file in the form of plan-template.md with what the tests change: the lines of his rules, the rows of the Steps
-// table, and lines that go after the Steps table (step blocks). The Holder line is not read by the hooks (the check of a write
+// table (a row is `[#, step, proved by, state]`; the Reason cell after the `#` is the same filled text), and lines that go after the Steps table (step blocks). The Holder line is not read by the hooks (the check of a write
 // leaves it out too).
-function planText({ known = ['- A rule of his. [2683]'], steps = [['1', 'Write the code', 'B1', 'outline']], tail = [] } = {}) {
+const REASON = 'a call -> it goes through -> the session that sends it';
+function planText({ known = ['- A rule of his, because the work goes wrong without it. [2683]'], steps = [['1', 'Write the code', 'B1', 'outline']], tail = [] } = {}) {
   return ['# The work', '', `Holder: ${SID}, since 2026-12-03 08:00. The spec of step N is SPEC-N.md beside this file, written by ${SPEC_TEMPLATE_PATH}.`, '',
-    '## Steps', '', '| # | Step | Serves | State |', '|---|---|---|---|',
-    ...steps.map((r) => `| ${r.join(' | ')} |`), '', ...tail, '## How he wants the work done', '', ...known, ''].join('\n');
+    '## Steps', '', '| # | Reason | Step | Proved by | State |', '|---|---|---|---|---|',
+    ...steps.map(([id, ...rest]) => `| ${[id, REASON, ...rest].join(' | ')} |`), '', ...tail, '## How he wants the work done', '', ...known, ''].join('\n');
 }
 /** The block of a step in work with one piece row per Who cell. */
-const stepBlock = (n, whos) => [`## Step ${n}, in work: build it`, '', 'The text of the step.', '',
+const stepBlock = (n, whos) => [`## Step ${n}, in work: build it`, '', 'Path: the goal > its part > the unit > the file', '',
   '| Piece | Who | Produces | Shown done by | State |', '|---|---|---|---|---|',
   ...whos.map((who, i) => `| ${i + 1} | ${who} | out${i + 1}.txt | B1 | in work |`), ''];
 function writePlan(w, id8, text) {
@@ -200,9 +201,9 @@ function writePlan(w, id8, text) {
   writeFileSync(planFile(w, id8), text);
 }
 const lineNo = (text, line) => text.split('\n').indexOf(line) + 1;
-const KNOWN_TEMPLATE_LINE = '- <a rule for how the session works> [<seq>]';
+const KNOWN_TEMPLATE_LINE = '- <a rule for how the session works>, because <input> -> <current behavior> -> <reader or caller> [<seq>]';
 /** The lines of the plan template that hook A names as not filled in (the lines with < and >). */
-const NOT_FILLED_PLAN = 'Not filled in, PLAN.md: lines 1, 9, 11, 13, 14, 18, 22.';
+const NOT_FILLED_PLAN = 'Not filled in, PLAN.md: lines 1, 4, 10, 12, 14, 15, 16, 20, 24.';
 /** The spec file of step `id` in the plan folder of `id8`. */
 const specPath = (w, id8, id) => join(planDir(w, id8), `SPEC-${id}.md`);
 const reviewPath = (w, id8, n) => join(planDir(w, id8), `review-step-${n}.md`);
@@ -241,7 +242,7 @@ const line4Of = (w, id8, n, k) => `Step ${n} has ${k} pieces for other sessions 
 const expectedR2 = (w, id8, sid, n, k, file, specName = null) => [
   `Blocked by plan-dispatch.mjs: step ${n} of ${file} has ${k} pieces for other sessions and no ${reviewPath(w, id8, n)}.`,
   `Unless you are a lead or a designer, or he said he is away, show him the step's direction, method and done first, and change them until he agrees. Then send one reviewer: its prompt's first line is "agent-swarm: reviewer", and it quotes his OK with its seq (he is away: it also checks the direction, method and done against his messages). It reads ${planFile(w, id8)} ${specName === null ? '' : `and the spec of the step, ${join(planDir(w, id8), specName)}, `}and writes ${reviewPath(w, id8, n)}. Its task:`,
-  '1. A bar of the spec no step reaches when the steps are done as written; a step whose Serves cell names neither the want it serves nor what goes wrong without it.',
+  '1. A bar of the spec no step reaches when the steps are done as written; a step whose Reason cell does not say how the system runs (input -> current behavior -> reader or caller), or says only what a file lacks.',
   `2. What it would have to ask before it could do the first piece of step ${n} from these files.`,
   '3. A wrong result of a piece that its Shown done by passes.',
   '4. A row that stands for the work of several sessions.',
@@ -391,7 +392,7 @@ test('T7d: A, the Not filled in lines: PLAN.md first, then the spec files in the
   const text = planText({ known: [KNOWN_TEMPLATE_LINE], steps });
   writePlan(w, ID8, text);
   writeFileSync(specPath(w, ID8, '10'), SPEC_TEMPLATE);
-  writeFileSync(specPath(w, ID8, '2'), '# a thing\n\n## What it is\n\nA thing.\n\n- R1. <what holds for the thing, in its current form> [<seq>]\n');
+  writeFileSync(specPath(w, ID8, '2'), '# a thing\n\n## What it is\n\nA thing.\n\n- R1. <what holds for the thing, in its current form>, because <the reader, caller or invariant that needs it> [<seq>]\n');
   writeFileSync(specPath(w, ID8, '1'), '# a filled thing\n\n## What it is\n\nA thing.\n');
   const ls = linesOf(run(HOOK_A, ups(SID, w), w));
   assert.equal(ls[0], line1Of(w, ID8, { specs: ['SPEC-1.md', 'SPEC-2.md', 'SPEC-10.md'] }));
@@ -429,7 +430,7 @@ test('T10c: A, the counts line: the items of the check of a write per file, spec
   };
   const steps = ['1', '2'].map((id) => [id, `step ${id}`, 'B1', 'outline']);
   const dated = '# a thing\n\nIt stood at 10:53.\n\n## Later\n\n- x\n'; // K1 and K2
-  assert.deepEqual(counts({ specs: { 'SPEC-1.md': dated, 'SPEC-2.md': '# a thing\n\n- R1. A want. [1]\n' } }, steps),
+  assert.deepEqual(counts({ specs: { 'SPEC-1.md': dated, 'SPEC-2.md': '# a thing\n\n- R1. A want, because the thing fails without it. [1]\n' } }, steps),
     ['The check of a write finds 2 item(s) in SPEC-1.md and 1 in SPEC-2.md; the next write of a file prints them.'], 'K1, K2, and K10 for a want no method meets');
   assert.deepEqual(counts({ specs: { 'SPEC-1.md': dated } }, steps),
     ['The check of a write finds 2 item(s) in SPEC-1.md; the next write of the file prints them.']);
